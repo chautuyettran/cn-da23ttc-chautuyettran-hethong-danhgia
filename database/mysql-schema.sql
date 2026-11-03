@@ -3,6 +3,14 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE IF NOT EXISTS account_id_sequence (
+  id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+  next_value INT UNSIGNED NOT NULL DEFAULT 0,
+  CONSTRAINT chk_account_id_sequence CHECK (next_value <= 999999999)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+INSERT IGNORE INTO account_id_sequence (id, next_value) VALUES (1, 0);
+
 CREATE TABLE IF NOT EXISTS lecturers (
   id CHAR(24) NOT NULL PRIMARY KEY,
   full_name VARCHAR(150) NOT NULL,
@@ -28,6 +36,9 @@ CREATE TABLE IF NOT EXISTS users (
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  CONSTRAINT chk_users_account_id CHECK (
+    CHAR_LENGTH(TRIM(id)) = 9 AND TRIM(id) REGEXP '^[0-9]{9}$' AND TRIM(id) <> '000000000'
+  ),
   CONSTRAINT fk_users_lecturer FOREIGN KEY (lecturer_id) REFERENCES lecturers(id) ON DELETE RESTRICT,
   CONSTRAINT chk_users_phone_verified CHECK (phone_verified = FALSE OR phone_number <> ''),
   INDEX idx_users_role_active (role, is_active)

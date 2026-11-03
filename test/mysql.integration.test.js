@@ -139,11 +139,14 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
       full_name: 'Integration Admin', email: `integration-${token}@example.test`,
       password_hash: await bcrypt.hash(password, 4), role: 'admin'
     });
+    assert.match(admin._id, /^[0-9]{9}$/);
     created.users.push(admin._id);
     const fixedAdmin = await models.User.create({
       full_name: 'Fixed Integration Admin', email: `fixed-admin-${token}@example.test`,
       password_hash: await bcrypt.hash(password, 4), role: 'admin'
     });
+    assert.match(fixedAdmin._id, /^[0-9]{9}$/);
+    assert.ok(Number(fixedAdmin._id) > Number(admin._id));
     created.users.push(fixedAdmin._id);
     const lecturer = await models.Lecturer.create({
       full_name: 'Integration Lecturer', department: 'Integration',
@@ -269,7 +272,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     const managedStudentId = `${String(Math.floor(Math.random() * 1_000_000_000)).padStart(9, '0')}`;
     const managedStudentEmail = `${managedStudentId}@st.tvu.edu.vn`;
     const managedStudentPassword = 'TrialPass8!';
-    const managedStudent = await request('/api/admin/users', {
+    const managedStudent = await request('/api/admin/accounts', {
       cookie: adminCookie, method: 'POST',
       body: {
         full_name: 'Managed Integration Student', department: 'Student Integration', email: managedStudentEmail,
@@ -278,8 +281,10 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     });
     assert.equal(managedStudent.response.status, 201, JSON.stringify(managedStudent.data));
     assert.equal(managedStudent.data.message, 'Cấp tài khoản thành công');
+    assert.match(managedStudent.data.id, /^[0-9]{9}$/);
+    assert.ok(Number(managedStudent.data.id) > Number(fixedAdmin._id));
     created.users.push(managedStudent.data.id);
-    const duplicateStudent = await request('/api/admin/users', {
+    const duplicateStudent = await request('/api/admin/accounts', {
       cookie: adminCookie, method: 'POST',
       body: {
         full_name: 'Duplicate Student', department: 'Student Integration', email: managedStudentEmail,
@@ -290,7 +295,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     assert.equal(duplicateStudent.data.error, 'Tài khoản đã có trên hệ thống');
     const managedLecturerEmail = `managed-${token}@tvu.edu.vn`;
     const managedLecturerPassword = 'Lecturer8Pass!';
-    const managedLecturer = await request('/api/admin/users', {
+    const managedLecturer = await request('/api/admin/accounts', {
       cookie: adminCookie, method: 'POST',
       body: {
         full_name: 'Managed Integration Lecturer', department: 'Integration', email: managedLecturerEmail,
@@ -298,20 +303,26 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
       }
     });
     assert.equal(managedLecturer.response.status, 201, JSON.stringify(managedLecturer.data));
+    assert.match(managedLecturer.data.id, /^[0-9]{9}$/);
+    assert.ok(Number(managedLecturer.data.id) > Number(managedStudent.data.id));
     const managedLecturerUser = await models.User.findById(managedLecturer.data.id);
     const managedLecturerProfile = await models.Lecturer.findById(managedLecturerUser.lecturer_id);
     assert.equal(managedLecturerProfile.full_name, 'Managed Integration Lecturer');
     assert.equal(managedLecturerProfile.department, 'Integration');
     created.lecturers.push(managedLecturerProfile._id);
     created.users.push(managedLecturer.data.id);
-    assert.equal((await request('/api/admin/users', { cookie: adminCookie })).data.items
+    assert.equal((await request('/api/admin/accounts', { cookie: adminCookie })).data.items
       .some((item) => item.id === managedStudent.data.id && item.role === 'student' &&
         item.department === 'Student Integration'), true);
-    const updatedManagedStudent = await request(`/api/admin/users/${managedStudent.data.id}`, {
+    assert.equal((await request('/api/admin/student-users', { cookie: adminCookie })).data.items
+      .some((item) => item.id === managedStudent.data.id), true);
+    assert.equal((await request('/api/admin/lecturer-users', { cookie: adminCookie })).data.items
+      .some((item) => item.id === managedLecturer.data.id), true);
+    const updatedManagedStudent = await request(`/api/admin/student-users/${managedStudent.data.id}`, {
       cookie: adminCookie, method: 'PUT',
       body: {
         full_name: 'Updated Managed Student', department: 'Updated Student Faculty',
-        email: managedStudentEmail, password: '', role: 'student'
+        email: managedStudentEmail
       }
     });
     assert.equal(updatedManagedStudent.response.status, 200, JSON.stringify(updatedManagedStudent.data));
@@ -352,11 +363,11 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     });
     assert.equal(unverifiedPhone.response.status, 200, JSON.stringify(unverifiedPhone.data));
     assert.equal((await models.User.findById(managedStudent.data.id)).phone_verified, false);
-    const updatedManagedLecturer = await request(`/api/admin/users/${managedLecturer.data.id}`, {
+    const updatedManagedLecturer = await request(`/api/admin/lecturer-users/${managedLecturer.data.id}`, {
       cookie: adminCookie, method: 'PUT',
       body: {
         full_name: 'Updated Managed Lecturer', department: 'Updated Lecturer Faculty',
-        email: managedLecturerEmail, password: '', role: 'lecturer'
+        email: managedLecturerEmail
       }
     });
     assert.equal(updatedManagedLecturer.response.status, 200, JSON.stringify(updatedManagedLecturer.data));

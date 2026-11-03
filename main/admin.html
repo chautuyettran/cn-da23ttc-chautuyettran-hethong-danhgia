@@ -10,16 +10,24 @@
 <body>
   <nav class="navbar navbar-dark app-nav"><div class="container"><a class="navbar-brand d-flex align-items-center gap-2" href="/"><img class="brand-logo" src="../assets/images/tvu-logo.webp" alt="Logo Trường Đại học Trà Vinh"><span>Đánh giá giảng dạy</span></a><div class="d-flex gap-2"><a href="/main/reports.html" class="btn btn-outline-light btn-sm">Báo cáo</a><a href="/" class="btn btn-light btn-sm">Bảng điều khiển</a></div></div></nav>
   <main class="container py-4 py-lg-5">
-    <div class="page-heading mb-4"><img class="page-logo" src="../assets/images/tvu-logo.webp" alt="Logo Trường Đại học Trà Vinh"><div><p class="eyebrow mb-1">QUẢN TRỊ HỆ THỐNG</p><h1 class="h2 mb-0">Danh mục và khảo sát</h1></div></div>
+    <div class="page-heading mb-4"><img class="page-logo" src="../assets/images/tvu-logo.webp" alt="Logo Trường Đại học Trà Vinh"><div><p class="eyebrow mb-1">QUẢN TRỊ HỆ THỐNG</p><h1 class="h2 mb-0">Quản lý người dùng, tài khoản và dữ liệu</h1></div></div>
     <div id="alert-area" aria-live="polite"></div>
     <article class="panel">
       <div class="row align-items-end g-3 mb-4">
         <div class="col-md-5"><label for="resource-select" class="form-label">Chọn nội dung quản lý</label>
           <select id="resource-select" class="form-select">
-            <option value="lecturers">Giảng viên</option><option value="courses">Học phần</option><option value="classes">Lớp học</option>
-            <option value="questions">Câu hỏi chung (mọi khảo sát)</option><option value="lecturer-questions">Câu hỏi giảng viên</option><option value="users">Tài khoản người dùng</option>
-            <option value="assignments">Phân công giảng dạy</option><option value="surveys">Khảo sát</option><option value="enrollments">Ghi danh sinh viên</option>
-            <option value="policy">Chính sách đánh giá</option>
+            <optgroup label="Quản lý người dùng">
+              <option value="lecturer-users">Quản lý giảng viên</option><option value="student-users">Quản lý sinh viên</option>
+            </optgroup>
+            <optgroup label="Quản lý tài khoản">
+              <option value="accounts">Cấp tài khoản sinh viên / giảng viên</option>
+            </optgroup>
+            <optgroup label="Danh mục và khảo sát">
+              <option value="lecturers">Hồ sơ giảng viên</option><option value="courses">Học phần</option><option value="classes">Lớp học</option>
+              <option value="questions">Câu hỏi chung (mọi khảo sát)</option><option value="lecturer-questions">Câu hỏi giảng viên</option>
+              <option value="assignments">Phân công giảng dạy</option><option value="surveys">Khảo sát</option><option value="enrollments">Ghi danh sinh viên</option>
+              <option value="policy">Chính sách đánh giá</option>
+            </optgroup>
           </select>
         </div>
         <div class="col-md-auto"><button id="refresh-admin" class="btn btn-outline-primary" type="button">Tải lại</button></div>

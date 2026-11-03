@@ -1,6 +1,6 @@
 const { randomBytes } = require('node:crypto');
 const { AsyncLocalStorage } = require('node:async_hooks');
-const { pool, withTransaction } = require('../config/mysql');
+const { pool, getPool, withTransaction } = require('../config/mysql');
 const { normalizeEmail, isRoleEmailValid, accountEmailError } = require('../validators/account');
 
 const transactionContext = new AsyncLocalStorage();
@@ -167,6 +167,21 @@ function connectionFor(session) {
   return session?.connection || transactionContext.getStore() || pool;
 }
 
+async function allocateAccountId(connection) {
+  const [result] = await execute(connection,
+    `UPDATE account_id_sequence
+     SET next_value = LAST_INSERT_ID(next_value + 1)
+     WHERE id = 1 AND next_value < 999999999`
+  );
+  if (!result.affectedRows) {
+    const [rows] = await execute(connection, 'SELECT next_value FROM account_id_sequence WHERE id = 1');
+    if (!rows.length) throw new Error('Bảng cấp ID tài khoản chưa được khởi tạo.');
+    throw new Error('Đã đạt giới hạn 999.999.999 tài khoản.');
+  }
+  const [rows] = await execute(connection, 'SELECT LAST_INSERT_ID() AS value');
+  return String(rows[0].value).padStart(9, '0');
+}
+
 async function execute(connection, ...args) {
   try {
     return await connection.execute(...args);
@@ -187,8 +202,8 @@ function makeDocument(Model, row, includeHidden = false) {
   return new Model(values);
 }
 
-async function refreshDocument(Model, document, id, options) {
-  const persisted = await Model.findById(id).session(options.session);
+async function refreshDocument(Model, document, id, options, connection) {
+  const persisted = await Model.findById(id).session(options.session || { connection });
   if (!persisted) return;
   for (const [field, value] of Object.entries(persisted)) {
     if (document[field] === undefined || field === 'updatedAt') document[field] = value;
@@ -390,29 +405,59 @@ function createModel(name, definition) {
       .filter(([, , value]) => value !== undefined);
     const idField = ModelId(Model.definition);
     const idColumn = Model.definition.idColumn || 'id';
-    if (!document[idField] && idColumn === 'id') document[idField] = randomBytes(12).toString('hex');
+    let connection = connectionFor(options.session);
+    let ownsConnection = false;
+    let ownsTransaction = false;
+    if (Model.modelName === 'User' && document[idField] && !/^[0-9]{9}$/.test(String(document[idField]))) {
+      throw new Error('ID tài khoản phải gồm 9 chữ số.');
+    }
+    if (!document[idField] && idColumn === 'id' && Model.modelName === 'User') {
+      try {
+        if (!options.session?.connection && !transactionContext.getStore()) {
+          connection = await getPool().getConnection();
+          ownsConnection = true;
+          await connection.beginTransaction();
+          ownsTransaction = true;
+        }
+        document[idField] = await allocateAccountId(connection);
+      } catch (error) {
+        if (ownsTransaction) await connection.rollback();
+        if (ownsConnection) connection.release();
+        throw error;
+      }
+    } else if (!document[idField] && idColumn === 'id') {
+      document[idField] = randomBytes(12).toString('hex');
+    }
     const id = document[idField];
-    const existing = id ? await Model.findById(id).session(options.session) : null;
-    const connection = connectionFor(options.session);
-    if (existing) {
-      const mutable = columns.filter(([, column]) => column !== idColumn);
-      if (!mutable.length) return document;
-      const set = mutable.map(([, column]) => `\`${column}\` = ?`).join(', ');
-      const params = mutable.map(([, column, value]) => toDatabaseValue(value, column, Model.definition));
-      params.push(asId(id));
-      await execute(connection,
-        `UPDATE \`${Model.definition.table}\` SET ${set} WHERE \`${idColumn}\` = ?`,
-        params,
-      );
-      await refreshDocument(Model, document, id, options);
-    } else {
-      const insertColumns = columns.filter(([field]) => field !== idField);
-      const all = id ? [[idField, idColumn, id], ...insertColumns] : insertColumns;
-      await execute(connection,
-        `INSERT INTO \`${Model.definition.table}\` (${all.map(([, column]) => `\`${column}\``).join(', ')}) VALUES (${all.map(() => '?').join(', ')})`,
-        all.map(([, column, value]) => toDatabaseValue(value, column, Model.definition)),
-      );
-      await refreshDocument(Model, document, id, options);
+    try {
+      const existing = id ? await Model.findById(id).session(options.session) : null;
+      if (existing) {
+        const mutable = columns.filter(([, column]) => column !== idColumn);
+        if (mutable.length) {
+          const set = mutable.map(([, column]) => `\`${column}\` = ?`).join(', ');
+          const params = mutable.map(([, column, value]) => toDatabaseValue(value, column, Model.definition));
+          params.push(asId(id));
+          await execute(connection,
+            `UPDATE \`${Model.definition.table}\` SET ${set} WHERE \`${idColumn}\` = ?`,
+            params,
+          );
+          await refreshDocument(Model, document, id, options, connection);
+        }
+      } else {
+        const insertColumns = columns.filter(([field]) => field !== idField);
+        const all = id ? [[idField, idColumn, id], ...insertColumns] : insertColumns;
+        await execute(connection,
+          `INSERT INTO \`${Model.definition.table}\` (${all.map(([, column]) => `\`${column}\``).join(', ')}) VALUES (${all.map(() => '?').join(', ')})`,
+          all.map(([, column, value]) => toDatabaseValue(value, column, Model.definition)),
+        );
+        await refreshDocument(Model, document, id, options, connection);
+      }
+      if (ownsTransaction) await connection.commit();
+    } catch (error) {
+      if (ownsTransaction) await connection.rollback();
+      throw error;
+    } finally {
+      if (ownsConnection) connection.release();
     }
     return document;
   };
@@ -432,6 +477,9 @@ function createModel(name, definition) {
 }
 
 async function updateModel(Model, filter, update, options, returnDocument) {
+  if (options.upsert && Model.modelName === 'User') {
+    throw new Error('Hãy tạo tài khoản bằng User.create để cấp ID tuần tự.');
+  }
   const before = await Model.findOne(filter).session(options.session);
   const definition = Model.definition;
   const where = buildWhere(filter, definition);

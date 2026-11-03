@@ -46,8 +46,10 @@ router.post('/login', loginRateLimiter, async (req, res, next) => {
 
 router.get('/me', authenticate, async (req, res, next) => {
   try {
-    const user = await User.findOne({ _id: req.user.id, is_active: true }).select('full_name email role lecturer_id');
-    if (!user) return res.status(401).json({ error: 'Tài khoản không còn hoạt động.' });
+    const user = await User.findOne({ _id: req.user.id }).select('full_name email role lecturer_id is_active');
+    if (!user || (user.role !== 'admin' && !user.is_active)) {
+      return res.status(401).json({ error: 'Tài khoản không còn hoạt động.' });
+    }
     return res.json({
       user: {
         id: String(user._id), name: user.full_name, email: user.email,

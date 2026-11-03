@@ -1,4 +1,21 @@
 const fieldSets = {
+  accounts: [
+    { key: 'full_name', label: 'Họ và tên', required: true },
+    { key: 'department', label: 'Khoa', required: true, maxLength: 150 },
+    { key: 'email', label: 'Email', type: 'email', required: true },
+    { key: 'password', label: 'Mật khẩu (8–20 ký tự)', type: 'password', required: true, minLength: 8, maxLength: 20 },
+    { key: 'role', label: 'Vai trò', type: 'select', options: [['student', 'Sinh viên'], ['lecturer', 'Giảng viên']] }
+  ],
+  'student-users': [
+    { key: 'full_name', label: 'Họ và tên', required: true },
+    { key: 'department', label: 'Khoa', maxLength: 150 },
+    { key: 'email', label: 'Email', type: 'email', required: true }
+  ],
+  'lecturer-users': [
+    { key: 'full_name', label: 'Họ và tên', required: true },
+    { key: 'department', label: 'Khoa / bộ môn', required: true, maxLength: 150 },
+    { key: 'email', label: 'Email', type: 'email', required: true }
+  ],
   lecturers: [
     { key: 'full_name', label: 'Họ và tên', required: true },
     { key: 'department', label: 'Khoa / bộ môn', required: true },
@@ -27,13 +44,6 @@ const fieldSets = {
     { key: 'text', label: 'Nội dung câu hỏi', type: 'textarea', required: true },
     { key: 'description', label: 'Mô tả', type: 'textarea' },
     { key: 'is_active', label: 'Đang áp dụng', type: 'checkbox' }
-  ],
-  users: [
-    { key: 'full_name', label: 'Họ và tên', required: true },
-    { key: 'department', label: 'Khoa', required: true, maxLength: 150 },
-    { key: 'email', label: 'Email', type: 'email', required: true },
-    { key: 'password', label: 'Mật khẩu (8–20 ký tự)', type: 'password', required: true, minLength: 8, maxLength: 20 },
-    { key: 'role', label: 'Vai trò', type: 'select', options: [['student', 'Sinh viên'], ['lecturer', 'Giảng viên']] }
   ],
   policy: [
     { key: 'scope', label: 'Phạm vi giới hạn', type: 'select', options: [['survey', 'Theo từng khảo sát'], ['assignment_period', 'Theo phân công và học kỳ']] },
@@ -72,24 +82,27 @@ function renderForm(values = {}) {
   pendingSelectLoads = 0;
   form.replaceChildren();
   const resource = resourceSelect.value;
-  heading.textContent = resource === 'users'
-    ? editingId ? 'Chỉnh sửa tài khoản' : 'Cấp tài khoản'
+  heading.textContent = resource === 'accounts'
+    ? 'Cấp tài khoản sinh viên / giảng viên'
+    : resource === 'student-users' ? 'Thông tin sinh viên'
+    : resource === 'lecturer-users' ? 'Thông tin giảng viên'
     : editingId ? 'Cập nhật dữ liệu' : 'Thêm dữ liệu';
   if (fieldSets[resource] && (resource !== 'lecturer-questions' || editingId)) {
     const fields = resource === 'questions' && !editingId
       ? fieldSets[resource].filter((field) => field.key !== 'is_active')
       : fieldSets[resource];
-    fields.forEach((field) => form.append(makeField(field, values[field.key])));
-    if (resource === 'users' && !editingId) {
+    if (['student-users', 'lecturer-users'].includes(resource) && !editingId) {
       const note = document.createElement('p');
       note.className = 'small text-secondary mb-0';
-      note.textContent = 'Nhập họ tên, khoa, email, mật khẩu và vai trò. Người dùng tự thêm số điện thoại khôi phục trong hồ sơ; admin chỉ quản lý trạng thái xác minh. Với tài khoản giảng viên, hệ thống tự tạo hồ sơ và liên kết tài khoản.';
+      note.textContent = 'Chọn một người dùng trong danh sách để cập nhật thông tin. Tài khoản mới được cấp tại mục Quản lý tài khoản.';
       form.append(note);
+      return;
     }
-    if (resource === 'users' && editingId) {
+    fields.forEach((field) => form.append(makeField(field, values[field.key])));
+    if (resource === 'accounts') {
       const note = document.createElement('p');
       note.className = 'small text-secondary mb-0';
-      note.textContent = 'Số điện thoại khôi phục do người dùng tự cập nhật trong hồ sơ. Admin chỉ xác minh hoặc bỏ xác minh số điện thoại trong danh sách.';
+      note.textContent = 'ID tài khoản gồm 9 chữ số, được cấp tự động theo thứ tự và không trùng nhau. Tài khoản giảng viên sẽ được liên kết với hồ sơ giảng viên.';
       form.append(note);
     }
     if (resource === 'policy' && !Object.keys(values).length) {
@@ -135,8 +148,8 @@ function renderForm(values = {}) {
   const submit = document.createElement('button');
   submit.type = 'submit';
   submit.className = 'btn btn-primary';
-  submit.textContent = resource === 'users' && !editingId
-    ? 'Thêm'
+  submit.textContent = resource === 'accounts'
+    ? 'Cấp tài khoản'
     : resource === 'lecturer-questions' && !editingId
     ? 'Chọn câu hỏi để sửa'
     : editingId ? 'Lưu thay đổi' : 'Thêm mới';
@@ -277,7 +290,6 @@ async function save(event) {
     endpoint = '/api/admin/policy';
     method = 'PUT';
   }
-  if (resource === 'users' && !body.password) delete body.password;
   if (editingId) endpoint += `/${editingId}`;
   App.setBusy(button, true);
   try {
@@ -307,13 +319,14 @@ async function loadList() {
     const response = await App.api(endpoint);
     const items = resource === 'policy' ? [response.policy] : response.items;
     const columns = resource === 'policy' ? ['scope', 'max_submissions', 'allow_revisions', 'min_report_responses'] :
-      resource === 'users' ? ['id', 'full_name', 'department', 'email', 'role', 'phone_number', 'phone_verified', 'is_active'] :
+      resource === 'accounts' ? ['id', 'full_name', 'department', 'email', 'role', 'phone_number', 'phone_verified', 'is_active'] :
+      ['student-users', 'lecturer-users'].includes(resource) ? ['id', 'full_name', 'department', 'email', 'is_active'] :
       resource === 'assignments' ? ['id', 'lecturer_name', 'course_title', 'class_name', 'academic_year', 'semester'] :
       resource === 'surveys' ? ['id', 'title', 'course_title', 'class_name', 'status', 'ends_at'] :
       resource === 'enrollments' ? ['full_name', 'email', 'class_name'] :
       resource === 'lecturer-questions' ? ['id', 'lecturer_name', 'course_title', 'class_name', 'text', 'is_active'] :
       ['id', ...(fieldSets[resource] || []).map((field) => field.key)];
-    const labels = { id: 'ID', full_name: 'Họ và tên', department: 'Khoa', email: 'Email', code: 'Mã', title: 'Tên', description: 'Mô tả', name: 'Tên lớp', academic_year: 'Năm học', semester: 'Học kỳ', text: 'Nội dung câu hỏi', question_type: 'Hình thức trả lời', is_active: 'Hoạt động', is_required: 'Bắt buộc', role: 'Vai trò', lecturer_id: 'ID giảng viên', lecturer_name: 'Giảng viên', course_title: 'Học phần', class_name: 'Lớp', status: 'Trạng thái', ends_at: 'Hạn kết thúc', class_id: 'ID lớp', scope: 'Phạm vi', max_submissions: 'Số lần gửi tối đa', allow_revisions: 'Cho phép chỉnh sửa', min_report_responses: 'Ngưỡng báo cáo', phone_number: 'Điện thoại khôi phục', phone_verified: 'Đã xác minh điện thoại' };
+    const labels = { id: ['accounts', 'student-users', 'lecturer-users'].includes(resource) ? 'ID tài khoản' : 'ID', full_name: 'Họ và tên', department: 'Khoa', email: 'Email', code: 'Mã', title: 'Tên', description: 'Mô tả', name: 'Tên lớp', academic_year: 'Năm học', semester: 'Học kỳ', text: 'Nội dung câu hỏi', question_type: 'Hình thức trả lời', is_active: 'Hoạt động', is_required: 'Bắt buộc', role: 'Vai trò', lecturer_id: 'ID giảng viên', lecturer_name: 'Giảng viên', course_title: 'Học phần', class_name: 'Lớp', status: 'Trạng thái', ends_at: 'Hạn kết thúc', class_id: 'ID lớp', scope: 'Phạm vi', max_submissions: 'Số lần gửi tối đa', allow_revisions: 'Cho phép chỉnh sửa', min_report_responses: 'Ngưỡng báo cáo', phone_number: 'Điện thoại khôi phục', phone_verified: 'Đã xác minh điện thoại' };
     const header = document.createElement('tr');
     [...columns.map((key) => labels[key] || key), 'Thao tác'].forEach((text) => {
       const th = document.createElement('th');
@@ -337,18 +350,13 @@ async function loadList() {
         row.append(cell);
       });
       const actions = document.createElement('td');
-      if (resource === 'users') {
+      if (resource === 'accounts') {
         if (item.role === 'admin') {
           actions.textContent = 'Tài khoản cố định';
           row.append(actions);
           body.append(row);
           return;
         }
-        const edit = makeActionButton('Sửa', 'btn-outline-primary', () => {
-          editingId = item.id;
-          renderForm(item);
-          heading.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        });
         const toggle = makeActionButton(item.is_active ? 'Khóa' : 'Mở', item.is_active ? 'btn-outline-danger' : 'btn-outline-success', async () => {
           const result = await App.api(`/api/admin/users/${item.id}/status`, { method: 'PUT', body: JSON.stringify({ is_active: !item.is_active }) });
           await loadList();
@@ -368,9 +376,15 @@ async function loadList() {
             }
           )
           : null;
-        actions.append(edit);
         if (verification) actions.append(document.createTextNode(' '), verification);
         actions.append(document.createTextNode(' '), toggle);
+      } else if (['student-users', 'lecturer-users'].includes(resource)) {
+        const edit = makeActionButton('Sửa thông tin', 'btn-outline-primary', () => {
+          editingId = item.id;
+          renderForm(item);
+          heading.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+        actions.append(edit);
       } else if (fieldSets[resource]) {
         const edit = makeActionButton('Sửa', 'btn-outline-primary', () => {
           editingId = item.id;

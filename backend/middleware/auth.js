@@ -15,8 +15,8 @@ async function authenticate(req, res, next) {
     return res.status(401).json({ error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' });
   }
   try {
-    const user = await User.findOne({ _id: payload.id, is_active: true }).select('full_name email role lecturer_id auth_version').lean();
-    if (!user) {
+    const user = await User.findOne({ _id: payload.id }).select('full_name email role lecturer_id auth_version is_active').lean();
+    if (!user || (user.role !== 'admin' && !user.is_active)) {
       clearSessionCookie(res);
       return res.status(401).json({ error: 'Tài khoản không còn hoạt động.' });
     }

@@ -21,14 +21,15 @@ function createUserModel(records) {
       };
       return chain;
     },
-    async updateOne(filter, update) {
-      let existing = records.get(filter.email);
-      const upsertedCount = existing ? 0 : 1;
-      if (!existing) {
-        existing = { ...update.$setOnInsert, _id: `user-${records.size + 1}` };
-        records.set(filter.email, existing);
+    async create(values) {
+      if (records.has(values.email)) {
+        const error = new Error('duplicate key');
+        error.code = 11000;
+        throw error;
       }
-      return { upsertedCount };
+      const user = { ...values, _id: `user-${records.size + 1}` };
+      records.set(values.email, user);
+      return user;
     }
   };
 }

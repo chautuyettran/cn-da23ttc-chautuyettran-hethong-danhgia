@@ -39,6 +39,7 @@ async function loadOverview() {
     'stat-courses': data.courses,
     'stat-classes': data.classes,
     'stat-lecturers': data.lecturers,
+    'stat-students': data.students,
     'stat-surveys': data.activeSurveys,
     'stat-responses': data.responses
   };

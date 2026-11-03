@@ -365,6 +365,7 @@ body {
 
 .profile-details dt,
 .profile-details dd {
+  margin-bottom: 0;
   padding-top: .8rem;
   padding-bottom: .8rem;
   border-bottom: 1px solid var(--line);

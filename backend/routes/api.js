@@ -13,6 +13,7 @@ const { toCsv } = require('../utils/csv');
 const router = express.Router();
 router.use(authenticate);
 const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i);
+const accountIdSchema = z.string().regex(/^(?:[a-f\d]{24}|[0-9]{9})$/i);
 const nameSchema = z.string().trim().min(1).max(150);
 const resources = {
   lecturers: { model: models.Lecturer, fields: ['full_name', 'department', 'email'] },
@@ -30,7 +31,7 @@ function badRequest(res, error) {
 }
 
 function asId(value) {
-  return objectIdSchema.safeParse(String(value || '')).success
+  return accountIdSchema.safeParse(String(value || '')).success
     ? String(value)
     : null;
 }
@@ -62,10 +63,11 @@ router.get('/overview', requireRole('admin', 'lecturer'), async (req, res, next)
     const courseIds = await models.TeachingAssignment.find(assignmentFilter).distinct('course_id');
     const classIds = await models.TeachingAssignment.find(assignmentFilter).distinct('class_id');
     const scope = req.user.role === 'lecturer' ? { assignment_id: { $in: assignmentIds } } : {};
-    const [courses, classes, lecturers, activeSurveys, responseCount] = await Promise.all([
+    const [courses, classes, lecturers, students, activeSurveys, responseCount] = await Promise.all([
       req.user.role === 'lecturer' ? courseIds.length : models.Course.countDocuments(),
       req.user.role === 'lecturer' ? classIds.length : models.ClassSection.countDocuments(),
       req.user.role === 'lecturer' ? 1 : models.Lecturer.countDocuments(),
+      models.User.countDocuments({ role: 'student', is_active: true }),
       models.SurveyPeriod.countDocuments({
         ...scope, status: 'open', starts_at: { $lte: new Date() }, ends_at: { $gte: new Date() }
       }),
@@ -76,7 +78,7 @@ router.get('/overview', requireRole('admin', 'lecturer'), async (req, res, next)
     const policy = await getEvaluationPolicy();
     const threshold = policy.min_report_responses;
     return res.json({
-      courses, classes, lecturers, activeSurveys,
+      courses, classes, lecturers, students, activeSurveys,
       responses: req.user.role === 'lecturer' && responseCount < threshold ? null : responseCount,
       averageScore: responseCount < threshold || averageScore === null
         ? null
@@ -592,13 +594,22 @@ router.put('/admin/policy', requireRole('admin'), async (req, res, next) => {
 
 router.get('/admin/:resource', requireRole('admin'), async (req, res, next) => {
   try {
-    if (req.params.resource === 'users') {
+    if (req.params.resource === 'users' || req.params.resource === 'accounts') {
       const users = await models.User.find().sort({ createdAt: -1 }).lean();
       return res.json({ items: users.map((user) => ({
         id: String(user._id), full_name: user.full_name, department: user.department || '', email: user.email,
-        role: user.role, lecturer_id: user.lecturer_id ? String(user.lecturer_id) : '', is_active: user.is_active,
+        role: user.role, lecturer_id: user.lecturer_id ? String(user.lecturer_id) : '',
+        is_active: user.role === 'admin' || user.is_active,
         phone_number: user.role !== 'admin' ? user.phone_number : '',
         phone_verified: user.role !== 'admin' && user.phone_verified
+      })) });
+    }
+    if (req.params.resource === 'student-users' || req.params.resource === 'lecturer-users') {
+      const role = req.params.resource === 'student-users' ? 'student' : 'lecturer';
+      const users = await models.User.find({ role }).sort({ createdAt: -1 }).lean();
+      return res.json({ items: users.map((user) => ({
+        id: String(user._id), full_name: user.full_name, department: user.department || '',
+        email: user.email, is_active: user.is_active
       })) });
     }
     if (req.params.resource === 'students') {
@@ -639,7 +650,7 @@ router.post('/admin/:resource', requireRole('admin'), async (req, res, next) => 
   if (['assignments', 'surveys', 'enrollments'].includes(req.params.resource)) return next();
   let submittedEmail = '';
   try {
-    if (req.params.resource === 'users') {
+    if (req.params.resource === 'users' || req.params.resource === 'accounts') {
       const parsed = z.object({
         full_name: nameSchema, department: nameSchema, email: z.string().email().max(255),
         password: managedAccountPasswordSchema,
@@ -727,6 +738,113 @@ router.post('/admin/:resource', requireRole('admin'), async (req, res, next) => 
       }
     }
     return next(error);
+  }
+});
+
+router.put('/admin/student-users/:id', requireRole('admin'), async (req, res, next) => {
+  const id = asId(req.params.id);
+  const parsed = z.object({
+    full_name: nameSchema,
+    department: z.string().trim().max(150),
+    email: z.string().email().max(255)
+  }).strict().safeParse(req.body);
+  if (!id || !parsed.success) return badRequest(res, 'Thông tin sinh viên không hợp lệ.');
+  const email = normalizeEmail(parsed.data.email);
+  if (!isRoleEmailValid('student', email)) {
+    return badRequest(res, accountEmailError('student'));
+  }
+  try {
+    const existing = await models.User.findOne({ _id: id, role: 'student' });
+    if (!existing) return res.status(404).json({ error: 'Không tìm thấy sinh viên.' });
+    const duplicate = await models.User.findOne({ email });
+    if (duplicate && String(duplicate._id) !== id) {
+      return res.status(409).json({ error: 'Tài khoản đã có trên hệ thống' });
+    }
+    const result = await models.User.updateOne(
+      { _id: id, role: 'student' },
+      { $set: { ...parsed.data, email } }
+    );
+    return result.matchedCount
+      ? res.json({ message: 'Đã cập nhật thông tin sinh viên.' })
+      : res.status(404).json({ error: 'Không tìm thấy sinh viên.' });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ error: 'Tài khoản đã có trên hệ thống' });
+    return next(error);
+  }
+});
+
+router.put('/admin/lecturer-users/:id', requireRole('admin'), async (req, res, next) => {
+  const id = asId(req.params.id);
+  const parsed = z.object({
+    full_name: nameSchema,
+    department: z.string().trim().min(1).max(150),
+    email: z.string().email().max(255)
+  }).strict().safeParse(req.body);
+  if (!id || !parsed.success) return badRequest(res, 'Thông tin giảng viên không hợp lệ.');
+  const email = normalizeEmail(parsed.data.email);
+  if (!isRoleEmailValid('lecturer', email)) {
+    return badRequest(res, accountEmailError('lecturer'));
+  }
+  let session;
+  try {
+    session = await models.User.db.startSession();
+    let outcome;
+    await session.withTransaction(async () => {
+      const user = await models.User.findOne({ _id: id, role: 'lecturer' }).session(session);
+      if (!user) {
+        outcome = { status: 404, error: 'Không tìm thấy giảng viên.' };
+        return;
+      }
+      const duplicate = await models.User.findOne({ email }).session(session);
+      if (duplicate && String(duplicate._id) !== id) {
+        outcome = { status: 409, error: 'Tài khoản đã có trên hệ thống' };
+        return;
+      }
+      if (user.lecturer_id) {
+        const profile = await models.Lecturer.findById(user.lecturer_id).session(session);
+        if (!profile) {
+          outcome = { status: 409, error: 'Hồ sơ giảng viên chưa được liên kết hợp lệ.' };
+          return;
+        }
+        const duplicateProfile = await models.Lecturer.findOne({ email }).session(session);
+        if (duplicateProfile && String(duplicateProfile._id) !== String(profile._id)) {
+          outcome = { status: 409, error: 'Email này đã được dùng cho một hồ sơ giảng viên khác.' };
+          return;
+        }
+        profile.full_name = parsed.data.full_name;
+        profile.department = parsed.data.department;
+        profile.email = email;
+        await profile.save({ session });
+      } else {
+        const profile = await models.Lecturer.findOne({ email }).session(session);
+        if (profile) {
+          outcome = { status: 409, error: 'Hồ sơ giảng viên này đã được liên kết với một tài khoản khác.' };
+          return;
+        }
+        const [createdProfile] = await models.Lecturer.create([{
+          full_name: parsed.data.full_name,
+          department: parsed.data.department,
+          email
+        }], { session });
+        user.lecturer_id = createdProfile._id;
+      }
+      const result = await models.User.updateOne(
+        { _id: id, role: 'lecturer' },
+        { $set: { ...parsed.data, email, lecturer_id: user.lecturer_id } },
+        { session }
+      );
+      outcome = result.matchedCount
+        ? { message: 'Đã cập nhật thông tin giảng viên.' }
+        : { status: 404, error: 'Không tìm thấy giảng viên.' };
+    });
+    return outcome.error
+      ? res.status(outcome.status).json({ error: outcome.error })
+      : res.json({ message: outcome.message });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ error: 'Tài khoản hoặc hồ sơ giảng viên đã tồn tại.' });
+    return next(error);
+  } finally {
+    if (session) await session.endSession();
   }
 });
 
@@ -1081,7 +1199,7 @@ router.get('/admin/enrollments/list', requireRole('admin'), async (req, res, nex
 });
 
 router.post('/admin/enrollments', requireRole('admin'), async (req, res, next) => {
-  const parsed = z.object({ student_id: objectIdSchema, class_id: objectIdSchema }).safeParse(req.body);
+  const parsed = z.object({ student_id: accountIdSchema, class_id: objectIdSchema }).safeParse(req.body);
   if (!parsed.success) return badRequest(res, 'Mã sinh viên hoặc lớp không hợp lệ.');
   try {
     const [student, section] = await Promise.all([
