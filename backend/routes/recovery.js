@@ -34,7 +34,7 @@ function createRecoveryRouter({
 
   router.post('/request-otp', limit(15 * 60 * 1000, 8), async (req, res, next) => {
     const parsed = recoveryIdentitySchema.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ error: 'Vui lòng kiểm tra email, MSSV, mã lớp, số điện thoại và CAPTCHA.' });
+    if (!parsed.success) return res.status(400).json({ error: 'Vui lòng kiểm tra thông tin định danh, số điện thoại và CAPTCHA.' });
     try {
       return sendOtpResponse(req, res, await recovery.requestOtp(parsed.data, getClientIp(req)));
     } catch (error) {
@@ -64,6 +64,18 @@ function createRecoveryRouter({
         return res.status(400).json({ error: 'Mã OTP không đúng, đã hết hạn hoặc không còn hiệu lực.' });
       }
       return res.json({ resetToken: result.resetToken, message: 'Đã xác minh OTP. Hãy đặt mật khẩu mới.' });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  router.post('/account-info', limit(15 * 60 * 1000, 10), async (req, res, next) => {
+    const parsed = z.object({ resetToken: z.string().regex(/^[a-f\d]{64}$/i) }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Yêu cầu khôi phục thông tin không hợp lệ.' });
+    try {
+      const profile = await recovery.getAccountInfo(parsed.data.resetToken);
+      if (!profile) return res.status(400).json({ error: 'Yêu cầu xác minh không hợp lệ hoặc đã hết hạn.' });
+      return res.json({ profile });
     } catch (error) {
       return next(error);
     }

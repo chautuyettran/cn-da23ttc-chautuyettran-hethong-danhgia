@@ -17,23 +17,23 @@ const fieldSets = {
   ],
   questions: [
     { key: 'text', label: 'Nội dung câu hỏi', type: 'textarea', required: true },
-    { key: 'category', label: 'Nhóm câu hỏi', required: true },
+    {
+      key: 'question_type', label: 'Hình thức trả lời', type: 'select',
+      options: [['likert', 'Thang điểm 1–5 (bắt buộc)'], ['text', 'Nhập liệu (không bắt buộc)']]
+    },
     { key: 'is_active', label: 'Đang sử dụng', type: 'checkbox' }
   ],
   'lecturer-questions': [
     { key: 'text', label: 'Nội dung câu hỏi', type: 'textarea', required: true },
-    { key: 'category', label: 'Nhóm câu hỏi', required: true },
     { key: 'description', label: 'Mô tả', type: 'textarea' },
-    { key: 'is_required', label: 'Bắt buộc trả lời', type: 'checkbox' },
     { key: 'is_active', label: 'Đang áp dụng', type: 'checkbox' }
   ],
   users: [
     { key: 'full_name', label: 'Họ và tên', required: true },
+    { key: 'department', label: 'Khoa', required: true, maxLength: 150 },
     { key: 'email', label: 'Email', type: 'email', required: true },
-    { key: 'password', label: 'Mật khẩu (ít nhất 12 ký tự)', type: 'password', required: true, minLength: 12 },
-    { key: 'role', label: 'Vai trò', type: 'select', options: [['student', 'Sinh viên'], ['lecturer', 'Giảng viên'], ['admin', 'Quản trị viên']] },
-    { key: 'phone_number', label: 'Số điện thoại khôi phục (định dạng +84...)', type: 'tel', maxLength: 16, pattern: '^\\+[1-9][0-9]{7,14}$' },
-    { key: 'phone_verified', label: 'Đã xác minh số điện thoại theo quy trình của đơn vị', type: 'checkbox', defaultValue: false, helpText: 'Chỉ đánh dấu sau khi đơn vị đã xác minh số điện thoại với sinh viên qua quy trình được phê duyệt.' }
+    { key: 'password', label: 'Mật khẩu (8–20 ký tự)', type: 'password', required: true, minLength: 8, maxLength: 20 },
+    { key: 'role', label: 'Vai trò', type: 'select', options: [['student', 'Sinh viên'], ['lecturer', 'Giảng viên']] }
   ],
   policy: [
     { key: 'scope', label: 'Phạm vi giới hạn', type: 'select', options: [['survey', 'Theo từng khảo sát'], ['assignment_period', 'Theo phân công và học kỳ']] },
@@ -72,9 +72,26 @@ function renderForm(values = {}) {
   pendingSelectLoads = 0;
   form.replaceChildren();
   const resource = resourceSelect.value;
-  heading.textContent = editingId ? 'Cập nhật dữ liệu' : 'Thêm dữ liệu';
+  heading.textContent = resource === 'users'
+    ? editingId ? 'Chỉnh sửa tài khoản' : 'Cấp tài khoản'
+    : editingId ? 'Cập nhật dữ liệu' : 'Thêm dữ liệu';
   if (fieldSets[resource] && (resource !== 'lecturer-questions' || editingId)) {
-    fieldSets[resource].forEach((field) => form.append(makeField(field, values[field.key])));
+    const fields = resource === 'questions' && !editingId
+      ? fieldSets[resource].filter((field) => field.key !== 'is_active')
+      : fieldSets[resource];
+    fields.forEach((field) => form.append(makeField(field, values[field.key])));
+    if (resource === 'users' && !editingId) {
+      const note = document.createElement('p');
+      note.className = 'small text-secondary mb-0';
+      note.textContent = 'Nhập họ tên, khoa, email, mật khẩu và vai trò. Người dùng tự thêm số điện thoại khôi phục trong hồ sơ; admin chỉ quản lý trạng thái xác minh. Với tài khoản giảng viên, hệ thống tự tạo hồ sơ và liên kết tài khoản.';
+      form.append(note);
+    }
+    if (resource === 'users' && editingId) {
+      const note = document.createElement('p');
+      note.className = 'small text-secondary mb-0';
+      note.textContent = 'Số điện thoại khôi phục do người dùng tự cập nhật trong hồ sơ. Admin chỉ xác minh hoặc bỏ xác minh số điện thoại trong danh sách.';
+      form.append(note);
+    }
     if (resource === 'policy' && !Object.keys(values).length) {
       const generation = formGeneration;
       App.api('/api/admin/policy').then(({ policy }) => {
@@ -87,16 +104,6 @@ function renderForm(values = {}) {
       }).catch((error) => {
         if (generation === formGeneration) App.showAlert(error.message);
       });
-    }
-    if (resource === 'users') {
-      addSelectField(
-        'lecturer_id', 'Hồ sơ giảng viên (chỉ dành cho vai trò giảng viên)',
-        '/api/admin/lecturers',
-        (item) => `${item.full_name} · ${item.department}`,
-        false,
-        values.lecturer_id || '',
-        false
-      );
     }
   } else if (resource === 'lecturer-questions') {
     const note = document.createElement('p');
@@ -128,7 +135,9 @@ function renderForm(values = {}) {
   const submit = document.createElement('button');
   submit.type = 'submit';
   submit.className = 'btn btn-primary';
-  submit.textContent = resource === 'lecturer-questions' && !editingId
+  submit.textContent = resource === 'users' && !editingId
+    ? 'Thêm'
+    : resource === 'lecturer-questions' && !editingId
     ? 'Chọn câu hỏi để sửa'
     : editingId ? 'Lưu thay đổi' : 'Thêm mới';
   submit.disabled = pendingSelectLoads > 0 || (resource === 'lecturer-questions' && !editingId);
@@ -140,22 +149,6 @@ function renderForm(values = {}) {
     cancel.textContent = 'Hủy chỉnh sửa';
     cancel.addEventListener('click', () => { editingId = null; renderForm(); });
     form.append(cancel);
-  }
-  if (resource === 'users') {
-    const role = form.elements.namedItem('role');
-    const phoneFields = ['phone_number', 'phone_verified']
-      .map((key) => form.elements.namedItem(key)?.closest('.admin-field'))
-      .filter(Boolean);
-    const updatePhoneVisibility = () => {
-      const isStudent = role.value === 'student';
-      phoneFields.forEach((field) => field.classList.toggle('d-none', !isStudent));
-      if (!isStudent) {
-        form.elements.namedItem('phone_number').value = '';
-        form.elements.namedItem('phone_verified').checked = false;
-      }
-    };
-    role.addEventListener('change', updatePhoneVisibility);
-    updatePhoneVisibility();
   }
 }
 
@@ -251,7 +244,10 @@ async function addSelectField(key, labelText, endpoint, labeler, multiple = fals
       if (submit) submit.disabled = pendingSelectLoads > 0;
     }
   }
-  if (generation === formGeneration) form.append(wrap);
+  if (generation === formGeneration) {
+    const submit = form.querySelector('button[type="submit"]');
+    form.insertBefore(wrap, submit || null);
+  }
 }
 
 async function save(event) {
@@ -281,7 +277,6 @@ async function save(event) {
     endpoint = '/api/admin/policy';
     method = 'PUT';
   }
-  if (resource === 'users' && !body.lecturer_id) body.lecturer_id = null;
   if (resource === 'users' && !body.password) delete body.password;
   if (editingId) endpoint += `/${editingId}`;
   App.setBusy(button, true);
@@ -312,13 +307,13 @@ async function loadList() {
     const response = await App.api(endpoint);
     const items = resource === 'policy' ? [response.policy] : response.items;
     const columns = resource === 'policy' ? ['scope', 'max_submissions', 'allow_revisions', 'min_report_responses'] :
-      resource === 'users' ? ['id', 'full_name', 'email', 'role', 'phone_number', 'phone_verified', 'is_active'] :
+      resource === 'users' ? ['id', 'full_name', 'department', 'email', 'role', 'phone_number', 'phone_verified', 'is_active'] :
       resource === 'assignments' ? ['id', 'lecturer_name', 'course_title', 'class_name', 'academic_year', 'semester'] :
       resource === 'surveys' ? ['id', 'title', 'course_title', 'class_name', 'status', 'ends_at'] :
       resource === 'enrollments' ? ['full_name', 'email', 'class_name'] :
-      resource === 'lecturer-questions' ? ['id', 'lecturer_name', 'course_title', 'class_name', 'text', 'category', 'is_required', 'is_active'] :
+      resource === 'lecturer-questions' ? ['id', 'lecturer_name', 'course_title', 'class_name', 'text', 'is_active'] :
       ['id', ...(fieldSets[resource] || []).map((field) => field.key)];
-    const labels = { id: 'ID', full_name: 'Họ và tên', department: 'Khoa / bộ môn', email: 'Email', code: 'Mã', title: 'Tên', description: 'Mô tả', name: 'Tên lớp', academic_year: 'Năm học', semester: 'Học kỳ', text: 'Nội dung câu hỏi', category: 'Nhóm', is_active: 'Hoạt động', is_required: 'Bắt buộc', role: 'Vai trò', lecturer_id: 'ID giảng viên', lecturer_name: 'Giảng viên', course_title: 'Học phần', class_name: 'Lớp', status: 'Trạng thái', ends_at: 'Hạn kết thúc', class_id: 'ID lớp', scope: 'Phạm vi', max_submissions: 'Số lần gửi tối đa', allow_revisions: 'Cho phép chỉnh sửa', min_report_responses: 'Ngưỡng báo cáo', phone_number: 'Điện thoại khôi phục', phone_verified: 'Đã xác minh điện thoại' };
+    const labels = { id: 'ID', full_name: 'Họ và tên', department: 'Khoa', email: 'Email', code: 'Mã', title: 'Tên', description: 'Mô tả', name: 'Tên lớp', academic_year: 'Năm học', semester: 'Học kỳ', text: 'Nội dung câu hỏi', question_type: 'Hình thức trả lời', is_active: 'Hoạt động', is_required: 'Bắt buộc', role: 'Vai trò', lecturer_id: 'ID giảng viên', lecturer_name: 'Giảng viên', course_title: 'Học phần', class_name: 'Lớp', status: 'Trạng thái', ends_at: 'Hạn kết thúc', class_id: 'ID lớp', scope: 'Phạm vi', max_submissions: 'Số lần gửi tối đa', allow_revisions: 'Cho phép chỉnh sửa', min_report_responses: 'Ngưỡng báo cáo', phone_number: 'Điện thoại khôi phục', phone_verified: 'Đã xác minh điện thoại' };
     const header = document.createElement('tr');
     [...columns.map((key) => labels[key] || key), 'Thao tác'].forEach((text) => {
       const th = document.createElement('th');
@@ -337,11 +332,18 @@ async function loadList() {
         if (key === 'is_required') value = item.is_required ? 'Có' : 'Không';
         if (key === 'scope') value = item.scope === 'survey' ? 'Theo từng khảo sát' : 'Theo phân công và học kỳ';
         if (key === 'role') value = ({ admin: 'Quản trị viên', lecturer: 'Giảng viên', student: 'Sinh viên' })[value] || value;
+        if (key === 'question_type') value = value === 'text' ? 'Nhập liệu (không bắt buộc)' : 'Thang điểm 1–5 (bắt buộc)';
         cell.textContent = value ?? '—';
         row.append(cell);
       });
       const actions = document.createElement('td');
       if (resource === 'users') {
+        if (item.role === 'admin') {
+          actions.textContent = 'Tài khoản cố định';
+          row.append(actions);
+          body.append(row);
+          return;
+        }
         const edit = makeActionButton('Sửa', 'btn-outline-primary', () => {
           editingId = item.id;
           renderForm(item);
@@ -352,7 +354,23 @@ async function loadList() {
           await loadList();
           return result;
         });
-        actions.append(edit, document.createTextNode(' '), toggle);
+        const verification = item.phone_number
+          ? makeActionButton(
+            item.phone_verified ? 'Bỏ xác minh SĐT' : 'Xác minh SĐT',
+            item.phone_verified ? 'btn-outline-warning' : 'btn-outline-success',
+            async () => {
+              const result = await App.api(`/api/admin/users/${item.id}/phone-verification`, {
+                method: 'PUT',
+                body: JSON.stringify({ phone_verified: !item.phone_verified })
+              });
+              await loadList();
+              return result;
+            }
+          )
+          : null;
+        actions.append(edit);
+        if (verification) actions.append(document.createTextNode(' '), verification);
+        actions.append(document.createTextNode(' '), toggle);
       } else if (fieldSets[resource]) {
         const edit = makeActionButton('Sửa', 'btn-outline-primary', () => {
           editingId = item.id;

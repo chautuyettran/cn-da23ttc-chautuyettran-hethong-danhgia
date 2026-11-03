@@ -128,71 +128,91 @@ function renderReports(reports, minimumResponses) {
       muted.textContent = 'Kết quả được ẩn vì số lượng phản hồi chưa đạt ngưỡng bảo vệ quyền riêng tư.';
       panel.append(muted);
     } else if (report.questions.length) {
-      const categories = new Map();
-      report.questions.forEach((question) => {
-        const current = categories.get(question.category) || { total: 0, count: 0, distribution: [0, 0, 0, 0, 0] };
-        current.total += question.average;
-        current.count += 1;
-        question.distribution.forEach((count, score) => { current.distribution[score] += count; });
-        categories.set(question.category, current);
-      });
-      const categoryEntries = [...categories.entries()];
-      const chartWrap = document.createElement('div');
-      chartWrap.className = 'chart-container';
-      const canvas = document.createElement('canvas');
-      canvas.setAttribute('aria-label', `Điểm trung bình theo tiêu chí: ${report.title}`);
-      chartWrap.append(canvas);
-      const doughnutWrap = document.createElement('div');
-      doughnutWrap.className = 'chart-container mt-4';
-      const doughnut = document.createElement('canvas');
-      doughnut.setAttribute('aria-label', `Phân bố điểm khảo sát: ${report.title}`);
-      doughnutWrap.append(doughnut);
-      const radarWrap = document.createElement('div');
-      radarWrap.className = 'chart-container mt-4';
-      const radar = document.createElement('canvas');
-      radar.setAttribute('aria-label', `Hồ sơ điểm theo tiêu chí: ${report.title}`);
-      radarWrap.append(radar);
-      panel.append(chartWrap, radarWrap, doughnutWrap);
-      reportCharts.push(new Chart(canvas, {
-        type: 'bar',
-        data: {
-          labels: categoryEntries.map(([category]) => category),
-          datasets: [{ label: 'Điểm trung bình (1–5)', data: categoryEntries.map(([, value]) => value.total / value.count), backgroundColor: '#3c8bc4', borderRadius: 5 }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          indexAxis: 'y',
-          scales: { x: { min: 0, max: 5, ticks: { stepSize: 1 } } },
-          plugins: { tooltip: { callbacks: { afterLabel: (context) => `Phân bố điểm 1–5: ${categoryEntries[context.dataIndex][1].distribution.join(' · ')}` } } }
-        }
-      }));
-      reportCharts.push(new Chart(doughnut, {
-        type: 'doughnut',
-        data: {
-          labels: ['1', '2', '3', '4', '5'],
-          datasets: [{
-            label: 'Lượt chọn',
-            data: [...categories.values()].reduce((totals, category) => totals.map((count, index) => count + category.distribution[index]), [0, 0, 0, 0, 0]),
-            backgroundColor: ['#c94b4b', '#e08b55', '#e5c45d', '#6da9a2', '#3c8bc4']
-          }]
-        },
-        options: { responsive: true, maintainAspectRatio: false }
-      }));
-      reportCharts.push(new Chart(radar, {
-        type: 'radar',
-        data: {
-          labels: categoryEntries.map(([category]) => category),
-          datasets: [{
-            label: `Điểm trung bình · ${report.lecturer}`,
-            data: categoryEntries.map(([, value]) => value.total / value.count),
-            backgroundColor: 'rgb(60 139 196 / 20%)',
-            borderColor: '#3c8bc4',
-            pointBackgroundColor: '#1769aa'
-          }]
-        },
-        options: { responsive: true, maintainAspectRatio: false, scales: { r: { min: 0, max: 5, ticks: { stepSize: 1 } } } }
-      }));
+      const writtenResponses = report.questions.filter((question) => question.responses.length);
+      if (writtenResponses.length) {
+        const responseSection = document.createElement('section');
+        responseSection.className = 'mb-4';
+        const heading = document.createElement('h3');
+        heading.className = 'h6';
+        heading.textContent = 'Đánh giá bằng văn bản';
+        responseSection.append(heading);
+        writtenResponses.forEach((question) => {
+          const questionHeading = document.createElement('p');
+          questionHeading.className = 'fw-semibold mb-1';
+          questionHeading.textContent = question.text;
+          const listOfResponses = document.createElement('ul');
+          listOfResponses.className = 'list-group list-group-flush mb-3';
+          question.responses.forEach((response) => {
+            const item = document.createElement('li');
+            item.className = 'list-group-item px-0';
+            item.textContent = response;
+            listOfResponses.append(item);
+          });
+          responseSection.append(questionHeading, listOfResponses);
+        });
+        panel.append(responseSection);
+      }
+      const ratedQuestions = report.questions.filter((question) => question.average !== null);
+      if (ratedQuestions.length) {
+        const ratingDistribution = ratedQuestions.reduce((totals, question) =>
+          totals.map((count, index) => count + question.distribution[index]), [0, 0, 0, 0, 0]);
+        const chartWrap = document.createElement('div');
+        chartWrap.className = 'chart-container';
+        const canvas = document.createElement('canvas');
+        canvas.setAttribute('aria-label', `Điểm trung bình theo câu hỏi: ${report.title}`);
+        chartWrap.append(canvas);
+        const doughnutWrap = document.createElement('div');
+        doughnutWrap.className = 'chart-container mt-4';
+        const doughnut = document.createElement('canvas');
+        doughnut.setAttribute('aria-label', `Phân bố điểm khảo sát: ${report.title}`);
+        doughnutWrap.append(doughnut);
+        const radarWrap = document.createElement('div');
+        radarWrap.className = 'chart-container mt-4';
+        const radar = document.createElement('canvas');
+        radar.setAttribute('aria-label', `Hồ sơ điểm theo câu hỏi: ${report.title}`);
+        radarWrap.append(radar);
+        panel.append(chartWrap, radarWrap, doughnutWrap);
+        reportCharts.push(new Chart(canvas, {
+          type: 'bar',
+          data: {
+            labels: ratedQuestions.map((question) => question.text),
+            datasets: [{ label: 'Điểm trung bình (1–5)', data: ratedQuestions.map((question) => question.average), backgroundColor: '#3c8bc4', borderRadius: 5 }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            indexAxis: 'y',
+            scales: { x: { min: 0, max: 5, ticks: { stepSize: 1 } } },
+            plugins: { tooltip: { callbacks: { afterLabel: (context) => `Phân bố điểm 1–5: ${ratedQuestions[context.dataIndex].distribution.join(' · ')}` } } }
+          }
+        }));
+        reportCharts.push(new Chart(doughnut, {
+          type: 'doughnut',
+          data: {
+            labels: ['1', '2', '3', '4', '5'],
+            datasets: [{
+              label: 'Lượt chọn',
+              data: ratingDistribution,
+              backgroundColor: ['#c94b4b', '#e08b55', '#e5c45d', '#6da9a2', '#3c8bc4']
+            }]
+          },
+          options: { responsive: true, maintainAspectRatio: false }
+        }));
+        reportCharts.push(new Chart(radar, {
+          type: 'radar',
+          data: {
+            labels: ratedQuestions.map((question) => question.text),
+            datasets: [{
+              label: `Điểm trung bình · ${report.lecturer}`,
+              data: ratedQuestions.map((question) => question.average),
+              backgroundColor: 'rgb(60 139 196 / 20%)',
+              borderColor: '#3c8bc4',
+              pointBackgroundColor: '#1769aa'
+            }]
+          },
+          options: { responsive: true, maintainAspectRatio: false, scales: { r: { min: 0, max: 5, ticks: { stepSize: 1 } } } }
+        }));
+      }
     }
     list.append(panel);
   });

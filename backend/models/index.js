@@ -549,8 +549,9 @@ async function evaluationReportRows(filter = {}) {
        lecturer.full_name AS lecturer_name, lecturer.department,
        course.title AS course_title, course.code AS course_code, classroom.name AS class_name,
        COUNT(DISTINCT e.id) AS responses,
-       ans.question_id, ans.text_value AS question_text, ans.category,
-       COUNT(ans.score) AS answer_count, AVG(ans.score) AS average,
+       ans.question_id, ans.text_value AS question_text,
+       COUNT(ans.score) AS answer_count, COUNT(*) AS response_count, AVG(ans.score) AS average,
+       ans.response_text,
        SUM(ans.score = 1) AS score_1, SUM(ans.score = 2) AS score_2,
        SUM(ans.score = 3) AS score_3, SUM(ans.score = 4) AS score_4,
        SUM(ans.score = 5) AS score_5
@@ -563,14 +564,14 @@ async function evaluationReportRows(filter = {}) {
      JOIN JSON_TABLE(e.answers, '$[*]' COLUMNS (
        question_id CHAR(24) PATH '$.question_id',
        text_value VARCHAR(1000) PATH '$.text',
-       category VARCHAR(100) PATH '$.category',
-       score TINYINT PATH '$.score'
+       score TINYINT PATH '$.score',
+       response_text VARCHAR(10000) PATH '$.response_text'
      )) ans
      ${where.sql ? `WHERE ${where.sql}` : ''}
      GROUP BY survey.id, survey.title, survey.created_at, assignment.academic_year,
        assignment.semester, lecturer.full_name, lecturer.department, course.title,
-       course.code, classroom.name, ans.question_id, ans.text_value, ans.category
-     ORDER BY survey.created_at DESC, ans.category, ans.question_id`,
+       course.code, classroom.name, ans.question_id, ans.text_value, ans.response_text
+     ORDER BY survey.created_at DESC, ans.question_id`,
     where.params,
   );
   return rows;

@@ -8,6 +8,9 @@ const MANAGEMENT_PASSWORD_MIN_LENGTH = 12;
 const managementPasswordSchema = z.string()
   .min(MANAGEMENT_PASSWORD_MIN_LENGTH)
   .max(200);
+const managedAccountPasswordSchema = z.string()
+  .min(8)
+  .max(20);
 
 function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
@@ -40,6 +43,7 @@ function studentIdFromEmail(email) {
 
 module.exports = {
   EMAIL_DOMAINS, MANAGEMENT_PASSWORD_MIN_LENGTH, normalizeEmail,
-  managementPasswordSchema, isRoleEmailValid, isAdministratorEmailValid,
+  managementPasswordSchema, managedAccountPasswordSchema,
+  isRoleEmailValid, isAdministratorEmailValid,
   accountEmailError, studentIdFromEmail
 };

@@ -4,7 +4,7 @@ const bcrypt = require('bcryptjs');
 const { z } = require('zod');
 const { User } = require('../models');
 const { authenticate, requireRole, cookieOptions, clearSessionCookie } = require('../middleware/auth');
-const { managementPasswordSchema, normalizeEmail } = require('../validators/account');
+const { managedAccountPasswordSchema, normalizeEmail } = require('../validators/account');
 const { authenticateCredentials } = require('../services/authentication');
 const { createRateLimiter } = require('../middleware/rate-limit');
 
@@ -17,7 +17,7 @@ const loginSchema = z.object({
 });
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(200),
-  newPassword: managementPasswordSchema,
+  newPassword: managedAccountPasswordSchema,
   confirmPassword: z.string().min(1).max(200)
 }).strict().refine((value) => value.newPassword === value.confirmPassword, {
   message: 'Mật khẩu mới và xác nhận không khớp.',

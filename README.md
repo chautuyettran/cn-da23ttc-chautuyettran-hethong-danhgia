@@ -2,7 +2,7 @@
 
 ## Cổng giảng viên
 
-Giảng viên đăng nhập bằng tài khoản `@tvu.edu.vn`; sau khi đăng nhập hệ thống chuyển đến `/main/lecturer.html`. Cổng này hiển thị số liệu đánh giá tổng hợp cho các lớp học phần được liên kết với tài khoản giảng viên, cho phép lọc theo môn học, năm học, học kỳ và đợt đánh giá, đồng thời quản lý câu hỏi Likert bổ sung cho các phân công của chính giảng viên đó. Các nhóm chưa đạt `MIN_REPORT_RESPONSES` không hiển thị số liệu. Nội dung góp ý tự do và danh tính người trả lời không được trả về cổng giảng viên.
+Giảng viên đăng nhập bằng tài khoản `@tvu.edu.vn`; sau khi đăng nhập hệ thống chuyển đến `/main/lecturer.html`. Cổng này hiển thị số liệu đánh giá tổng hợp cho các lớp học phần được liên kết với tài khoản giảng viên, cho phép lọc theo môn học, năm học, học kỳ và đợt đánh giá, đồng thời quản lý câu hỏi Likert bổ sung cho các phân công của chính giảng viên đó. Các nhóm chưa đạt `MIN_REPORT_RESPONSES` không hiển thị số liệu hoặc phản hồi bằng văn bản. Sinh viên có thể chọn chấm điểm 1–5 hoặc trả lời bằng văn bản tối đa 200 từ cho mỗi câu hỏi; các câu trả lời này được hiển thị trong báo cáo khi đạt ngưỡng. Ý kiến bổ sung tự do và danh tính người trả lời không được trả về cổng giảng viên.
 
 Tài khoản giảng viên phải được liên kết với hồ sơ giảng viên và phân công giảng dạy trong MySQL. Để tạo/liên kết tài khoản giảng viên thông thường lần đầu, đặt các giá trị sau trong `.env`:
 
@@ -19,7 +19,7 @@ Sau đó chạy provisioning một lần (không tự chạy khi ứng dụng kh
 docker compose --env-file .env --env-file .env.mysql --profile tools run --rm lecturer-provision
 ```
 
-Lệnh không ghi đè mật khẩu hoặc trạng thái của tài khoản đã tồn tại. Nó dùng `LECTURER_EMAIL` để tạo hồ sơ giảng viên nếu cần và liên kết với user `lecturer`; email phải thuộc miền `@tvu.edu.vn`, mật khẩu phải có ít nhất 12 ký tự. Không lưu thông tin xác thực thật trong Git.
+Lệnh không ghi đè mật khẩu hoặc trạng thái của tài khoản đã tồn tại. Nó dùng `LECTURER_EMAIL` để tạo hồ sơ giảng viên nếu cần và liên kết với user `lecturer`; email phải thuộc miền `@tvu.edu.vn`, mật khẩu dài từ 8 đến 20 ký tự. Tài khoản admin là tài khoản cố định, không được tạo hoặc chỉnh sửa từ màn hình quản lý người dùng. Admin tạo tài khoản sinh viên/giảng viên tại mục **Tài khoản người dùng** bằng họ tên, khoa, email, mật khẩu và vai trò; hệ thống tự tạo/liên kết hồ sơ giảng viên. Nếu email đã có tài khoản, hệ thống báo **Tài khoản đã có trên hệ thống**; admin có thể sửa thông tin tài khoản và quản lý trạng thái xác minh số điện thoại nhưng không thể thêm/thay số điện thoại. Sinh viên và giảng viên tự thêm/cập nhật số điện thoại trong trang **Thông tin tài khoản**. Các tài khoản được lưu bền trong MySQL để tiếp tục đăng nhập sau khi khởi động lại ứng dụng. Không lưu thông tin xác thực thật trong Git.
 
 Tài khoản giảng viên kiểm thử `ngocdanthanhtvu@tvu.edu.vn` dùng cấu hình riêng trong `.env`. Nhập mật khẩu cục bộ vào `TEST_LECTURER_PASSWORD` (không chia sẻ hoặc commit giá trị), sau đó chạy:
 
@@ -37,13 +37,13 @@ docker compose --env-file .env --env-file .env.mysql --profile tools run --rm te
 
 Lệnh reset tăng `auth_version` để thu hồi phiên hiện tại; chỉ dùng khi chủ động yêu cầu đặt lại.
 
-Giảng viên và sinh viên có thể đổi mật khẩu khi đã đăng nhập từ trang **Thông tin tài khoản**. Máy chủ xác minh mật khẩu hiện tại, áp dụng độ dài tối thiểu 12 ký tự, băm mật khẩu bằng bcrypt và tăng `auth_version` để thu hồi phiên cũ. Tài khoản quản trị không được phép dùng endpoint đổi mật khẩu này.
+Giảng viên và sinh viên có thể đổi mật khẩu khi đã đăng nhập từ trang **Thông tin tài khoản**. Máy chủ xác minh mật khẩu hiện tại, yêu cầu mật khẩu mới từ 8 đến 20 ký tự, băm bằng bcrypt và tăng `auth_version` để thu hồi phiên cũ. Khi quên thông tin, sinh viên/giảng viên có thể xác minh hồ sơ và điện thoại đã được đơn vị xác minh bằng OTP SMS để xem lại email, một số thông tin hồ sơ hoặc đặt lại mật khẩu. Admin giữ nguyên chính sách và quy trình cấp phát riêng; endpoint đổi/khôi phục mật khẩu không áp dụng cho tài khoản admin.
 
 ## Câu hỏi khảo sát
 
-Câu hỏi chung do quản trị viên tạo sẽ được đưa vào mọi khảo sát đang hoạt động, kể cả khảo sát đã tạo trước đó. Câu hỏi chung được quản lý tại **Câu hỏi chung (mọi khảo sát)**; thêm, sửa hoặc xóa câu hỏi chung bị từ chối khi có khảo sát đang mở để không làm thay đổi phiếu đang được trả lời. Không xóa câu hỏi chung đã có câu trả lời được lưu để bảo toàn dữ liệu báo cáo.
+Câu hỏi chung do quản trị viên tạo sẽ được đưa vào mọi khảo sát đang hoạt động, kể cả khảo sát đã tạo trước đó. Khi thêm hoặc sửa, quản trị viên nhập nội dung và chọn **Thang điểm 1–5** (bắt buộc) hoặc **Nhập liệu** (không bắt buộc, tối đa 200 từ). Câu hỏi chung được quản lý tại **Câu hỏi chung (mọi khảo sát)**; thêm, sửa hoặc xóa câu hỏi chung bị từ chối khi có khảo sát đang mở để không làm thay đổi phiếu đang được trả lời. Không xóa câu hỏi chung đã có câu trả lời được lưu để bảo toàn dữ liệu báo cáo. Câu trả lời và báo cáo được tổng hợp theo từng câu hỏi, không phân nhóm theo tiêu chí.
 
-Câu hỏi bổ sung do giảng viên tạo chỉ thuộc phân công hoặc khảo sát liên quan. Giảng viên sở hữu câu hỏi và quản trị viên đều có thể sửa hoặc xóa khi không có khảo sát liên quan đang mở. Quản trị viên quản lý chúng tại **Câu hỏi giảng viên**.
+Câu hỏi bổ sung do giảng viên tạo chỉ thuộc phân công hoặc khảo sát liên quan; đây cũng là câu hỏi thang điểm 1–5 bắt buộc. Giảng viên sở hữu câu hỏi và quản trị viên đều có thể sửa hoặc xóa khi không có khảo sát liên quan đang mở. Quản trị viên quản lý chúng tại **Câu hỏi giảng viên**.
 
 ## MySQL backend and MongoDB backup
 

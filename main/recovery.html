@@ -14,12 +14,12 @@
         <img class="login-logo" src="/assets/images/tvu-logo.webp" alt="Logo Trường Đại học Trà Vinh">
         <span class="login-brand-text">ĐÁNH GIÁ CHẤT LƯỢNG GIẢNG DẠY</span>
       </a>
-      <p class="login-eyebrow mt-4">HỖ TRỢ TÀI KHOẢN SINH VIÊN</p>
+      <p class="login-eyebrow mt-4">HỖ TRỢ TÀI KHOẢN</p>
       <h1 class="login-title">Khôi phục mật khẩu</h1>
       <div id="alert-area" aria-live="polite"></div>
 
       <section id="mode-selection">
-        <p class="text-secondary">Chọn thao tác. Cả hai lựa chọn đều cần số điện thoại đã được xác minh trong hồ sơ sinh viên.</p>
+        <p class="text-secondary">Sinh viên và giảng viên có thể xác minh bằng số điện thoại đã đăng ký để xem lại thông tin tài khoản hoặc đặt lại mật khẩu.</p>
         <div class="d-grid gap-3">
           <button class="btn btn-outline-primary recovery-mode" type="button" data-mode="recover">
             <strong>Lấy lại mật khẩu</strong>
@@ -39,17 +39,36 @@
         <form id="recovery-form" novalidate>
           <div id="identity-fields">
             <div class="mb-3">
-              <label class="form-label" for="student-email">Email sinh viên</label>
-              <input class="form-control" id="student-email" name="email" type="email" autocomplete="username" required maxlength="255" pattern="^[^@\s]+@st\.tvu\.edu\.vn$" placeholder="MSSV@st.tvu.edu.vn">
+              <label class="form-label" for="recovery-role">Loại tài khoản</label>
+              <select class="form-select" id="recovery-role" name="role" required>
+                <option value="student">Sinh viên</option>
+                <option value="lecturer">Giảng viên</option>
+              </select>
             </div>
             <div class="mb-3">
+              <label class="form-label" for="student-email">Email đăng nhập (nếu nhớ)</label>
+              <input class="form-control" id="student-email" name="email" type="email" autocomplete="username" maxlength="255" placeholder="Để trống nếu bạn quên email">
+            </div>
+            <div id="student-identity">
+              <div class="mb-3">
               <label class="form-label" for="student-class">Mã lớp</label>
               <input class="form-control text-uppercase" id="student-class" name="classCode" required maxlength="30" autocomplete="off">
               <div class="form-text">Nhập mã lớp đang được ghi danh trong hồ sơ.</div>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="student-id">Mã số sinh viên (MSSV)</label>
+                <input class="form-control" id="student-id" name="studentId" inputmode="numeric" autocomplete="off" required minlength="6" maxlength="12" pattern="[0-9]{6,12}">
+              </div>
             </div>
-            <div class="mb-3">
-              <label class="form-label" for="student-id">Mã số sinh viên (MSSV)</label>
-              <input class="form-control" id="student-id" name="studentId" inputmode="numeric" autocomplete="off" required minlength="6" maxlength="12" pattern="[0-9]{6,12}">
+            <div id="lecturer-identity" class="d-none">
+              <div class="mb-3">
+                <label class="form-label" for="lecturer-name">Họ tên giảng viên</label>
+                <input class="form-control" id="lecturer-name" name="fullName" maxlength="150">
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="lecturer-department">Khoa / bộ môn</label>
+                <input class="form-control" id="lecturer-department" name="department" maxlength="150">
+              </div>
             </div>
             <div class="mb-3">
               <label class="form-label" for="registered-phone">Số điện thoại đã đăng ký</label>
@@ -68,7 +87,7 @@
           </div>
 
           <div id="otp-fields" class="d-none">
-            <div class="alert alert-info" role="status">Nếu thông tin khớp hồ sơ và số điện thoại đã được xác minh, hệ thống sẽ xử lý yêu cầu xác minh. Mã OTP có hiệu lực trong 5 phút.</div>
+            <div class="alert alert-info" role="status">Nếu thông tin khớp hồ sơ và số điện thoại đã được xác minh, hệ thống sẽ xử lý yêu cầu. Mã OTP có hiệu lực trong 5 phút.</div>
             <div class="mb-3">
               <label class="form-label" for="otp-code">Mã OTP gồm 6 chữ số</label>
               <input class="form-control" id="otp-code" name="otp" inputmode="numeric" autocomplete="one-time-code" required minlength="6" maxlength="6" pattern="[0-9]{6}">
@@ -80,18 +99,28 @@
             </div>
           </div>
 
+          <div id="recovered-account" class="d-none">
+            <div class="alert alert-success" role="status">Đã xác minh tài khoản. Thông tin bên dưới chỉ hiển thị sau khi xác minh OTP.</div>
+            <p id="account-info-error" class="alert alert-danger d-none" role="alert"></p>
+            <dl id="recovered-account-details" class="row"></dl>
+            <div class="d-flex flex-wrap gap-2">
+              <button id="retry-account-info" class="btn btn-outline-secondary d-none" type="button">Tải lại thông tin</button>
+              <button id="reset-after-recovery" class="btn btn-outline-primary d-none" type="button">Đặt lại mật khẩu</button>
+            </div>
+          </div>
+
           <div id="password-fields" class="d-none">
             <div class="mb-3">
-              <label class="form-label" for="new-password">Mật khẩu mới (ít nhất 12 ký tự)</label>
+              <label class="form-label" for="new-password">Mật khẩu mới (8–20 ký tự)</label>
               <div class="input-group">
-                <input class="form-control" id="new-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required>
+                <input class="form-control" id="new-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="20" required>
                 <button class="btn btn-outline-secondary" type="button" data-password-toggle="new-password" aria-label="Hiện mật khẩu mới">Hiện</button>
               </div>
             </div>
             <div class="mb-3">
               <label class="form-label" for="confirm-password">Xác nhận mật khẩu mới</label>
               <div class="input-group">
-                <input class="form-control" id="confirm-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="200" required>
+                <input class="form-control" id="confirm-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="20" required>
                 <button class="btn btn-outline-secondary" type="button" data-password-toggle="confirm-password" aria-label="Hiện mật khẩu xác nhận">Hiện</button>
               </div>
             </div>

@@ -1,7 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const bcrypt = require('bcryptjs');
-const crypto = require('crypto');
 const {
   TEST_LECTURER_EMAIL,
   readTestLecturerConfiguration,
@@ -103,9 +102,9 @@ test('test lecturer configuration uses the fixed normalized identity and require
   assert.throws(() => readTestLecturerConfiguration({}), /TEST_LECTURER_PASSWORD/);
   assert.throws(
     () => readTestLecturerConfiguration({ TEST_LECTURER_PASSWORD: 'short' }),
-    /12 đến 200/
+    /8 đến 20/
   );
-  const password = `local-${crypto.randomUUID()}`;
+  const password = 'LocalTest8!';
   const config = readTestLecturerConfiguration({ TEST_LECTURER_PASSWORD: password });
   assert.equal(config.email, TEST_LECTURER_EMAIL);
   assert.equal(config.name, 'Giảng viên kiểm thử');
@@ -114,8 +113,8 @@ test('test lecturer configuration uses the fixed normalized identity and require
 });
 
 test('test lecturer password reset requires confirmation, hashes the password and revokes old sessions', async () => {
-  const originalPassword = `old-${crypto.randomUUID()}`;
-  const newPassword = `new-${crypto.randomUUID()}`;
+  const originalPassword = 'OldPass8!Test';
+  const newPassword = 'NewPass8!Test';
   const originalPasswordHash = await bcrypt.hash(originalPassword, 4);
   const user = {
     _id: 'lecturer-1',
@@ -144,7 +143,7 @@ test('test lecturer password reset requires confirmation, hashes the password an
 
 test('test lecturer provisioning creates once, keeps existing credentials and enables disabled test account', async () => {
   const { User, Lecturer, users, lecturers } = createProvisioningModels();
-  const password = `test-${crypto.randomUUID()}`;
+  const password = 'TestPass8!';
   const environment = { TEST_LECTURER_PASSWORD: password };
 
   const created = await provisionTestLecturer(User, Lecturer, environment);
@@ -159,7 +158,7 @@ test('test lecturer provisioning creates once, keeps existing credentials and en
 
   const originalHash = created.user.password_hash;
   const repeated = await provisionTestLecturer(User, Lecturer, {
-    TEST_LECTURER_PASSWORD: `different-${crypto.randomUUID()}`,
+    TEST_LECTURER_PASSWORD: 'Different8!Test',
     TEST_LECTURER_NAME: 'Do not replace the account name'
   });
   assert.equal(repeated.created, false);
@@ -190,7 +189,7 @@ test('provisioning refuses a fixed test email already owned by another role', as
     provisionLecturerAccount(User, Lecturer, {
       name: 'Test',
       email: TEST_LECTURER_EMAIL,
-      password: `test-${crypto.randomUUID()}`,
+      password: 'TestPass8!',
       department: 'Test'
     }),
     /không phải giảng viên/
@@ -200,7 +199,7 @@ test('provisioning refuses a fixed test email already owned by another role', as
 });
 
 test('lecturer login normalizes email, checks bcrypt and rejects disabled accounts', async () => {
-  const password = `login-${crypto.randomUUID()}`;
+  const password = 'LoginPass8!';
   const user = {
     _id: 'lecturer-2',
     email: TEST_LECTURER_EMAIL,

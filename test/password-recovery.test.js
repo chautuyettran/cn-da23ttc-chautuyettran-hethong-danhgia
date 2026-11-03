@@ -50,11 +50,36 @@ test('student recovery validates the institutional email, matching MSSV shape, c
   assert.equal(recoveryIdentitySchema.safeParse({ ...studentIdentity, purpose: 'admin' }).success, false);
 });
 
-test('password recovery requires matching confirmation and the existing 12-character policy', () => {
+test('lecturer recovery supports known or forgotten email with verified identity details', () => {
+  const identity = {
+    role: 'lecturer',
+    fullName: 'Integration Lecturer',
+    department: 'Engineering',
+    phoneNumber: '+84901234567',
+    challengeId: 'a'.repeat(64),
+    captcha: 'aB3dE7',
+    purpose: 'recover'
+  };
+  assert.equal(recoveryIdentitySchema.safeParse(identity).success, true);
+  assert.equal(recoveryIdentitySchema.safeParse({
+    ...identity, email: 'lecturer@tvu.edu.vn'
+  }).success, true);
+  assert.equal(recoveryIdentitySchema.safeParse({
+    ...identity, email: 'lecturer@example.com'
+  }).success, false);
+  assert.equal(recoveryIdentitySchema.safeParse({
+    ...identity, department: ''
+  }).success, false);
+});
+
+test('password recovery requires matching confirmation and the 8–20 character account policy', () => {
   const valid = { resetToken: 'f'.repeat(64), password: 'new-secure-password', confirmPassword: 'new-secure-password' };
   assert.equal(passwordChangeSchema.safeParse(valid).success, true);
   assert.equal(passwordChangeSchema.safeParse({ ...valid, confirmPassword: 'different-password' }).success, false);
   assert.equal(passwordChangeSchema.safeParse({ ...valid, password: 'short', confirmPassword: 'short' }).success, false);
+  assert.equal(passwordChangeSchema.safeParse({
+    ...valid, password: 'A'.repeat(21), confirmPassword: 'A'.repeat(21)
+  }).success, false);
   assert.equal(passwordChangeSchema.safeParse({ ...valid, resetToken: 'not-a-token' }).success, false);
 });
 

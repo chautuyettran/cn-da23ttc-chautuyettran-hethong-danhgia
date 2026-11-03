@@ -2,7 +2,9 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const svgCaptcha = require('svg-captcha');
 const { z } = require('zod');
-const { normalizeEmail, studentIdFromEmail, managementPasswordSchema } = require('../validators/account');
+const {
+  normalizeEmail, studentIdFromEmail, managedAccountPasswordSchema
+} = require('../validators/account');
 
 const CAPTCHA_TTL_MS = 5 * 60 * 1000;
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -13,18 +15,44 @@ const MAX_OTP_ATTEMPTS = 5;
 const CAPTCHA_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
 const internationalPhoneSchema = z.string().regex(/^\+[1-9]\d{7,14}$/);
 const recoveryIdentitySchema = z.object({
-  email: z.string().trim().email().max(255).transform(normalizeEmail)
-    .refine((email) => email.endsWith('@st.tvu.edu.vn'), 'Email phải sử dụng miền @st.tvu.edu.vn.'),
-  studentId: z.string().trim().regex(/^\d{6,12}$/),
-  classCode: z.string().trim().min(1).max(30).transform((code) => code.toUpperCase()),
+  role: z.enum(['student', 'lecturer']).default('student'),
+  email: z.string().trim().email().max(255).optional().or(z.literal(''))
+    .transform((email) => normalizeEmail(email)),
+  studentId: z.string().trim().optional().or(z.literal('')),
+  classCode: z.string().trim().max(30).optional().or(z.literal(''))
+    .transform((code) => String(code || '').toUpperCase()),
+  fullName: z.string().trim().max(150).optional().or(z.literal('')),
+  department: z.string().trim().max(150).optional().or(z.literal('')),
   phoneNumber: internationalPhoneSchema,
   challengeId: z.string().regex(/^[a-f\d]{64}$/i),
   captcha: z.string().length(6).regex(/^[A-Za-z0-9]{6}$/),
   purpose: z.enum(['recover', 'change'])
+}).superRefine((identity, context) => {
+  if (identity.role === 'student') {
+    if (!/^\d{6,12}$/.test(identity.studentId)) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['studentId'], message: 'MSSV không hợp lệ.' });
+    }
+    if (!identity.classCode) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['classCode'], message: 'Vui lòng nhập mã lớp.' });
+    }
+    if (identity.email && identity.email !== `${identity.studentId}@st.tvu.edu.vn`) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['email'], message: 'Email phải khớp với MSSV.' });
+    }
+  } else {
+    if (!identity.fullName) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['fullName'], message: 'Vui lòng nhập họ tên giảng viên.' });
+    }
+    if (!identity.department) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['department'], message: 'Vui lòng nhập khoa/bộ môn.' });
+    }
+    if (identity.email && !identity.email.endsWith('@tvu.edu.vn')) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['email'], message: 'Email phải sử dụng miền @tvu.edu.vn.' });
+    }
+  }
 });
 const passwordChangeSchema = z.object({
   resetToken: z.string().regex(/^[a-f\d]{64}$/i),
-  password: managementPasswordSchema,
+  password: managedAccountPasswordSchema,
   confirmPassword: z.string().min(1).max(200)
 }).refine((values) => values.password === values.confirmPassword, {
   message: 'Mật khẩu và mật khẩu xác nhận không khớp.',
@@ -121,24 +149,43 @@ function createPasswordRecovery({
     return challenge;
   }
 
-  async function findEligibleStudent(identity) {
-    const studentId = studentIdFromEmail(identity.email);
-    if (!studentId || studentId !== identity.studentId) return null;
-    const student = await models.User.findOne({
-      email: identity.email,
-      role: 'student',
+  async function findEligibleAccount(identity) {
+    if (identity.role === 'student') {
+      const email = `${identity.studentId}@st.tvu.edu.vn`;
+      if (identity.email && identity.email !== email) return null;
+      const studentId = studentIdFromEmail(email);
+      if (!studentId || studentId !== identity.studentId) return null;
+      const student = await models.User.findOne({
+        email,
+        role: { $in: ['student', 'lecturer'] },
+        is_active: true,
+        phone_number: identity.phoneNumber,
+        phone_verified: true
+      }).select('_id email phone_number role');
+      if (!student) return null;
+      const section = await models.ClassSection.findOne({ code: identity.classCode }).select('_id');
+      if (!section) return null;
+      const enrolled = await models.Enrollment.exists({
+        class_id: section._id,
+        student_id: student._id
+      });
+      return enrolled ? student : null;
+    }
+
+    const profiles = await models.Lecturer.find({
+      full_name: identity.fullName,
+      department: identity.department,
+      ...(identity.email ? { email: identity.email } : {})
+    }).select('_id email').lean();
+    if (profiles.length !== 1) return null;
+    return models.User.findOne({
+      lecturer_id: profiles[0]._id,
+      role: 'lecturer',
       is_active: true,
       phone_number: identity.phoneNumber,
-      phone_verified: true
-    }).select('_id email phone_number role');
-    if (!student) return null;
-    const section = await models.ClassSection.findOne({ code: identity.classCode }).select('_id');
-    if (!section) return null;
-    const enrolled = await models.Enrollment.exists({
-      class_id: section._id,
-      student_id: student._id
-    });
-    return enrolled ? student : null;
+      phone_verified: true,
+      ...(identity.email ? { email: identity.email } : {})
+    }).select('_id email phone_number role lecturer_id');
   }
 
   async function requestOtp(identity, ipAddress) {
@@ -148,7 +195,9 @@ function createPasswordRecovery({
     const challenge = await consumeCaptcha(identity.challengeId, identity.captcha, identity.purpose);
     if (!challenge) return { status: 'invalid_captcha' };
     const current = now();
-    const accountKey = digest(identity.email, secret);
+    const identityKey = identity.email ||
+      `${identity.role}:${identity.studentId || `${identity.fullName}:${identity.department}`}`;
+    const accountKey = digest(identityKey, secret);
     const phoneKey = digest(identity.phoneNumber, secret);
     const ipKey = digest(ipAddress, secret);
     const throttles = await Promise.all([
@@ -164,7 +213,7 @@ function createPasswordRecovery({
       };
     }
 
-    const student = await findEligibleStudent(identity);
+    const user = await findEligibleAccount(identity);
     const otp = createOtp();
     const nextChallenge = {
       stage: 'otp',
@@ -177,7 +226,7 @@ function createPasswordRecovery({
       phone_hash: phoneKey,
       ip_hash: ipKey
     };
-    if (student) nextChallenge.user_id = student._id;
+    if (user) nextChallenge.user_id = user._id;
     const challengeUpdate = await models.RecoveryChallenge.updateOne(
       { _id: challenge._id, stage: 'checking' },
       { $set: nextChallenge, $unset: { captcha_hash: '', captcha_expires_at: '' } },
@@ -185,7 +234,7 @@ function createPasswordRecovery({
     );
     if (!challengeUpdate.matchedCount) throw new Error('Password recovery challenge could not be advanced.');
 
-    if (student) {
+    if (user) {
       try {
         const delivery = await smsProvider.send(identity.phoneNumber, `Mã xác minh TVU là ${otp}. Mã có hiệu lực trong 5 phút.`);
         if (!delivery?.confirmed) throw new Error('SMS provider did not confirm message delivery.');
@@ -228,10 +277,13 @@ function createPasswordRecovery({
         retryAfterSeconds: Math.max(...blocked.map((throttle) => throttle.retryAfterSeconds))
       };
     }
-    const student = await models.User.findOne({
-      _id: challenge.user_id, role: 'student', is_active: true, phone_verified: true
+    const user = await models.User.findOne({
+      _id: challenge.user_id,
+      role: { $in: ['student', 'lecturer'] },
+      is_active: true,
+      phone_verified: true
     }).select('_id phone_number');
-    if (!student || digest(student.phone_number, secret) !== challenge.phone_hash) {
+    if (!user || digest(user.phone_number, secret) !== challenge.phone_hash) {
       return { status: 'accepted', challengeId, resendAfterSeconds: RESEND_DELAY_MS / 1000 };
     }
     const otp = createOtp();
@@ -249,7 +301,7 @@ function createPasswordRecovery({
     }, { new: true });
     if (!updated) return { status: 'resend_limited', retryAfterSeconds: 60 };
     try {
-      const delivery = await smsProvider.send(student.phone_number, `Mã xác minh TVU mới là ${otp}. Mã có hiệu lực trong 5 phút.`);
+      const delivery = await smsProvider.send(user.phone_number, `Mã xác minh TVU mới là ${otp}. Mã có hiệu lực trong 5 phút.`);
       if (!delivery?.confirmed) throw new Error('SMS provider did not confirm message delivery.');
     } catch (error) {
       console.error('Password recovery SMS delivery failed:', error.name);
@@ -324,7 +376,41 @@ function createPasswordRecovery({
     }
   }
 
-  return { createCaptcha, requestOtp, resendOtp, verifyOtp, changePassword };
+  async function getAccountInfo(resetToken) {
+    const challenge = await models.RecoveryChallenge.findOne({
+      reset_token_hash: digest(resetToken, secret),
+      stage: 'verified',
+      reset_expires_at: { $gt: now() },
+      expires_at: { $gt: now() }
+    }).select('user_id');
+    if (!challenge) return null;
+    const user = await models.User.findOne({
+      _id: challenge.user_id,
+      role: { $in: ['student', 'lecturer'] },
+      is_active: true
+    }).select('full_name email role phone_number lecturer_id github_url').lean();
+    if (!user) return null;
+    const profile = {
+      fullName: user.full_name,
+      email: user.email,
+      role: user.role,
+      phoneNumber: user.phone_number,
+      githubUrl: user.github_url || ''
+    };
+    if (user.role === 'student') {
+      profile.studentId = studentIdFromEmail(user.email);
+      const enrollments = await models.Enrollment.find({ student_id: user._id })
+        .populate('class_id', 'code name').lean();
+      profile.classes = enrollments.map((entry) => entry.class_id?.name || entry.class_id?.code)
+        .filter(Boolean);
+    } else {
+      const lecturer = await models.Lecturer.findById(user.lecturer_id).select('department').lean();
+      profile.department = lecturer?.department || '';
+    }
+    return profile;
+  }
+
+  return { createCaptcha, requestOtp, resendOtp, verifyOtp, changePassword, getAccountInfo };
 }
 
 module.exports = {

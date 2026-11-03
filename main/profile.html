@@ -103,7 +103,7 @@
               </label>
               <input id="edit-phone" class="form-control" type="tel" maxlength="16" pattern="\+[1-9][0-9]{7,14}" placeholder="+84901234567" autocomplete="tel">
               <div class="form-text">
-                Để trống nếu chưa muốn cập nhật.
+                Bạn tự thêm hoặc cập nhật số điện thoại tại đây. Admin chỉ xác minh số điện thoại sau khi kiểm tra theo quy trình của đơn vị.
               </div>
             </div>
             <div class="mb-3">
@@ -128,7 +128,7 @@
             Đổi mật khẩu
           </h2>
           <p class="small text-secondary">
-            Mật khẩu mới cần tối thiểu 12 ký tự. Sau khi đổi, bạn cần đăng nhập lại.
+            Mật khẩu mới cần từ 8 đến 20 ký tự. Sau khi đổi, bạn cần đăng nhập lại.
           </p>
           <form id="password-form" class="row g-3" novalidate>
             <div class="col-12 col-md-4">
@@ -139,13 +139,13 @@
               <label class="form-label" for="new-password">
                 Mật khẩu mới
               </label>
-              <input id="new-password" class="form-control" type="password" required minlength="12" maxlength="200" autocomplete="new-password">
+              <input id="new-password" class="form-control" type="password" required minlength="8" maxlength="20" autocomplete="new-password">
             </div>
             <div class="col-12 col-md-4">
               <label class="form-label" for="confirm-password">
                 Nhập lại mật khẩu mới
               </label>
-              <input id="confirm-password" class="form-control" type="password" required minlength="12" maxlength="200" autocomplete="new-password">
+              <input id="confirm-password" class="form-control" type="password" required minlength="8" maxlength="20" autocomplete="new-password">
             </div>
             <div class="col-12">
               <button id="change-password" class="btn btn-outline-primary" type="submit">

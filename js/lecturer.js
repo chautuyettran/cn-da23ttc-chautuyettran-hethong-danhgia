@@ -283,7 +283,7 @@
       title.textContent = question.text;
       const info = document.createElement('p');
       info.className = 'small text-secondary mb-0';
-      info.textContent = `${question.courseCode} · ${question.assignmentClass} · ${question.category}${question.required ? ' · Bắt buộc' : ' · Không bắt buộc'}${question.surveyTitle ? ` · ${question.surveyTitle}` : ''}`;
+      info.textContent = `${question.courseCode} · ${question.assignmentClass} · Bắt buộc${question.surveyTitle ? ` · ${question.surveyTitle}` : ''}`;
       const button = document.createElement('button');
       button.className = `btn btn-sm ${question.active ? 'btn-outline-danger' : 'btn-outline-success'}`;
       button.type = 'button';
@@ -323,9 +323,7 @@
           assignmentId: document.getElementById('question-assignment').value,
           surveyId: document.getElementById('question-survey').value || null,
           text: document.getElementById('question-text').value.trim(),
-          category: document.getElementById('question-category').value.trim(),
-          description: document.getElementById('question-description').value.trim(),
-          required: document.getElementById('question-required').checked
+          description: document.getElementById('question-description').value.trim()
         })
       });
       form.reset();
@@ -365,27 +363,12 @@
     text.maxLength = 1000;
     text.value = question.text;
     text.setAttribute('aria-label', 'Nội dung câu hỏi');
-    const category = document.createElement('input');
-    category.className = 'form-control';
-    category.name = 'category';
-    category.required = true;
-    category.maxLength = 100;
-    category.value = question.category;
-    category.setAttribute('aria-label', 'Nhóm câu hỏi');
     const description = document.createElement('textarea');
     description.className = 'form-control';
     description.name = 'description';
     description.maxLength = 500;
     description.value = question.description || '';
     description.setAttribute('aria-label', 'Mô tả');
-    const requiredLabel = document.createElement('label');
-    requiredLabel.className = 'form-check-label';
-    const required = document.createElement('input');
-    required.className = 'form-check-input me-2';
-    required.type = 'checkbox';
-    required.name = 'required';
-    required.checked = question.required;
-    requiredLabel.append(required, document.createTextNode('Bắt buộc trả lời'));
     const save = document.createElement('button');
     save.type = 'submit';
     save.className = 'btn btn-sm btn-primary';
@@ -398,7 +381,7 @@
     const actions = document.createElement('div');
     actions.className = 'd-flex gap-2';
     actions.append(save, cancel);
-    form.append(text, category, description, requiredLabel, actions);
+    form.append(text, description, actions);
     return form;
   }
 
@@ -412,9 +395,7 @@
         method: 'PUT',
         body: JSON.stringify({
           text: data.get('text'),
-          category: data.get('category'),
-          description: data.get('description'),
-          required: data.get('required') === 'on'
+          description: data.get('description')
         })
       });
       App.showAlert('Đã cập nhật câu hỏi.', 'success');

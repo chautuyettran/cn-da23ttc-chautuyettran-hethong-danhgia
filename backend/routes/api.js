@@ -5,7 +5,7 @@ const models = require('../models');
 const { authenticate, requireRole } = require('../middleware/auth');
 const {
   normalizeEmail, isRoleEmailValid, accountEmailError,
-  MANAGEMENT_PASSWORD_MIN_LENGTH, managementPasswordSchema
+  managedAccountPasswordSchema
 } = require('../validators/account');
 const { evaluationPolicySchema, submissionScopeKey } = require('../validators/policy');
 const { toCsv } = require('../utils/csv');
@@ -18,10 +18,10 @@ const resources = {
   lecturers: { model: models.Lecturer, fields: ['full_name', 'department', 'email'] },
   courses: { model: models.Course, fields: ['code', 'title', 'description'] },
   classes: { model: models.ClassSection, fields: ['code', 'name', 'academic_year', 'semester'] },
-  questions: { model: models.SurveyQuestion, fields: ['text', 'category', 'is_active'] },
+  questions: { model: models.SurveyQuestion, fields: ['text', 'question_type'] },
   'lecturer-questions': {
     model: models.LecturerQuestion,
-    fields: ['text', 'category', 'description', 'is_required', 'is_active']
+    fields: ['text', 'description', 'is_required', 'is_active']
   }
 };
 
@@ -186,8 +186,9 @@ router.get('/surveys/:id', requireRole('student'), async (req, res, next) => {
       .sort((a, b) => (positionById.get(String(a._id)) || Number.MAX_SAFE_INTEGER) -
         (positionById.get(String(b._id)) || Number.MAX_SAFE_INTEGER))
       .map((question) => ({
-        id: String(question._id), text: question.text, category: question.category,
-        required: true, additional: false
+        id: String(question._id), text: question.text,
+        question_type: question.question_type || 'likert',
+        required: (question.question_type || 'likert') === 'likert', additional: false
       }));
     const additionalQuestions = await models.LecturerQuestion.find({
       lecturer_id: period.assignment_id.lecturer_id._id,
@@ -204,9 +205,9 @@ router.get('/surveys/:id', requireRole('student'), async (req, res, next) => {
       ...additionalQuestions.map((question) => ({
         id: String(question._id),
         text: question.text,
-        category: question.category,
+        question_type: question.question_type || 'likert',
         description: question.description,
-        required: question.is_required,
+        required: true,
         additional: true
       }))
     ];
@@ -234,12 +235,19 @@ router.post('/surveys/:id/submit', requireRole('student'), async (req, res, next
   const schema = z.object({
     answers: z.array(z.object({
       questionId: objectIdSchema,
-      score: z.coerce.number().int().min(1).max(5)
+      score: z.coerce.number().int().min(1).max(5).optional(),
+      responseText: z.string().trim().min(1).max(10000)
+        .refine((text) => text.split(/\s+/).filter(Boolean).length <= 200, 'Câu trả lời không được quá 200 từ.')
+        .optional()
+    }).refine((answer) => Boolean(answer.score) !== Boolean(answer.responseText), {
+      message: 'Mỗi câu hỏi cần có điểm hoặc câu trả lời bằng văn bản.'
     })).max(100),
     feedback: z.string().trim().max(2000).optional().default('')
   });
   const parsed = schema.safeParse(req.body);
-  if (!surveyId || !parsed.success) return badRequest(res, 'Dữ liệu đánh giá không hợp lệ (điểm phải từ 1 đến 5).');
+  if (!surveyId || !parsed.success) {
+    return badRequest(res, 'Dữ liệu đánh giá không hợp lệ (điểm từ 1 đến 5 hoặc câu trả lời tối đa 200 từ).');
+  }
 
   let session;
   let submissionStatus;
@@ -265,7 +273,6 @@ router.post('/surveys/:id/submit', requireRole('student'), async (req, res, next
       }
       const standardQuestions = await models.SurveyQuestion.find({ is_active: true })
         .sort({ createdAt: 1, _id: 1 }).session(session).lean();
-      const standardIds = new Set(standardQuestions.map((question) => String(question._id)));
       const lecturerQuestions = await models.LecturerQuestion.find({
         lecturer_id: assignment.lecturer_id,
         assignment_id: assignment._id,
@@ -283,13 +290,14 @@ router.post('/surveys/:id/submit', requireRole('student'), async (req, res, next
       const allowedIds = new Set(questionById.keys());
       const questionIds = parsed.data.answers.map((answer) => answer.questionId);
       const requiredIds = new Set([
-        ...standardIds,
-        ...lecturerQuestions.filter((question) => question.is_required).map((question) => String(question._id))
+        ...standardQuestions
+          .filter((question) => (question.question_type || 'likert') === 'likert')
+          .map((question) => String(question._id)),
+        ...lecturerQuestions.map((question) => String(question._id))
       ]);
       if (new Set(questionIds).size !== questionIds.length ||
           questionIds.some((questionId) => !allowedIds.has(questionId)) ||
-          [...requiredIds].some((questionId) => !questionIds.includes(questionId)) ||
-          questionIds.length === 0) {
+          [...requiredIds].some((questionId) => !questionIds.includes(questionId))) {
         const error = new Error('Cần trả lời đầy đủ câu hỏi bắt buộc và không gửi câu hỏi ngoài phiếu.');
         error.status = 400;
         throw error;
@@ -324,7 +332,21 @@ router.post('/surveys/:id/submit', requireRole('student'), async (req, res, next
           error.status = 400;
           throw error;
         }
-        return { question_id: question._id, category: question.category, text: question.text, score: answer.score };
+        const questionType = question.question_type || 'likert';
+        if ((questionType === 'likert' && answer.score === undefined) ||
+            (questionType === 'text' && answer.responseText === undefined)) {
+          const error = new Error(questionType === 'likert'
+            ? 'Câu hỏi thang điểm 1–5 cần có điểm trả lời.'
+            : 'Câu hỏi nhập liệu chỉ nhận câu trả lời bằng văn bản.');
+          error.status = 400;
+          throw error;
+        }
+        return {
+          question_id: question._id,
+          text: question.text,
+          question_type: questionType,
+          ...(answer.score !== undefined ? { score: answer.score } : { response_text: answer.responseText })
+        };
       });
       let evaluation;
       if (record && String(record.survey_id) === String(period._id)) {
@@ -419,8 +441,8 @@ router.get('/reports/export.csv', requireRole('admin', 'lecturer'), async (req, 
     const result = await buildReports(query.data, req.user);
     const rows = [[
       'Khảo sát', 'Học phần', 'Mã học phần', 'Lớp', 'Giảng viên', 'Năm học', 'Học kỳ',
-      'Ngày khảo sát', 'Số phản hồi', 'Tiêu chí', 'Câu hỏi', 'Điểm trung bình',
-      'Điểm 1', 'Điểm 2', 'Điểm 3', 'Điểm 4', 'Điểm 5'
+      'Ngày khảo sát', 'Số phản hồi', 'Câu hỏi', 'Điểm trung bình',
+      'Điểm 1', 'Điểm 2', 'Điểm 3', 'Điểm 4', 'Điểm 5', 'Phản hồi bằng văn bản'
     ]];
     for (const report of result.reports) {
       if (report.suppressed) continue;
@@ -428,7 +450,8 @@ router.get('/reports/export.csv', requireRole('admin', 'lecturer'), async (req, 
         rows.push([
           report.title, report.course, report.courseCode, report.class, report.lecturer,
           report.academicYear, report.semester, report.date.toISOString(), report.responses,
-          question.category, question.text, question.average, ...question.distribution
+          question.text, question.average ?? '', ...question.distribution,
+          question.responses.join(' | ')
         ]);
       }
     }
@@ -487,6 +510,7 @@ async function buildReports(query, user) {
   const policy = await getEvaluationPolicy();
   const rows = await models.evaluationReportRows(match);
   const grouped = new Map();
+  const questionsByReport = new Map();
   for (const row of rows) {
     let report = grouped.get(row.survey_id);
     if (!report) {
@@ -498,12 +522,28 @@ async function buildReports(query, user) {
         responses: Number(row.responses), questions: []
       };
       grouped.set(row.survey_id, report);
+      questionsByReport.set(row.survey_id, new Map());
     }
-    report.questions.push({
-      id: String(row.question_id), text: row.question_text, category: row.category,
-      average: Number(Number(row.average).toFixed(2)),
-      distribution: [row.score_1, row.score_2, row.score_3, row.score_4, row.score_5].map(Number)
-    });
+    const questionId = String(row.question_id);
+    const questions = questionsByReport.get(row.survey_id);
+    let question = questions.get(questionId);
+    if (!question) {
+      question = {
+        id: questionId, text: row.question_text,
+        average: null, distribution: [0, 0, 0, 0, 0], responses: []
+      };
+      questions.set(questionId, question);
+      report.questions.push(question);
+    }
+    if (Number(row.answer_count) > 0) {
+      question.average = Number(Number(row.average).toFixed(2));
+      question.distribution = [row.score_1, row.score_2, row.score_3, row.score_4, row.score_5].map(Number);
+    }
+    if (row.response_text) {
+      for (let count = Number(row.response_count); count > 0; count -= 1) {
+        question.responses.push(row.response_text);
+      }
+    }
   }
   const reports = [...grouped.values()].map((report) => {
     const suppressed = report.responses < policy.min_report_responses;
@@ -555,10 +595,10 @@ router.get('/admin/:resource', requireRole('admin'), async (req, res, next) => {
     if (req.params.resource === 'users') {
       const users = await models.User.find().sort({ createdAt: -1 }).lean();
       return res.json({ items: users.map((user) => ({
-        id: String(user._id), full_name: user.full_name, email: user.email,
+        id: String(user._id), full_name: user.full_name, department: user.department || '', email: user.email,
         role: user.role, lecturer_id: user.lecturer_id ? String(user.lecturer_id) : '', is_active: user.is_active,
-        phone_number: user.role === 'student' ? user.phone_number : '',
-        phone_verified: user.role === 'student' && user.phone_verified
+        phone_number: user.role !== 'admin' ? user.phone_number : '',
+        phone_verified: user.role !== 'admin' && user.phone_verified
       })) });
     }
     if (req.params.resource === 'students') {
@@ -583,9 +623,8 @@ router.get('/admin/:resource', requireRole('admin'), async (req, res, next) => {
         course_title: item.assignment_id?.course_id?.title || '',
         class_name: item.assignment_id?.class_id?.name || '',
         text: item.text,
-        category: item.category,
         description: item.description,
-        is_required: item.is_required,
+        is_required: true,
         is_active: item.is_active
       })) });
     }
@@ -598,41 +637,68 @@ router.get('/admin/:resource', requireRole('admin'), async (req, res, next) => {
 
 router.post('/admin/:resource', requireRole('admin'), async (req, res, next) => {
   if (['assignments', 'surveys', 'enrollments'].includes(req.params.resource)) return next();
+  let submittedEmail = '';
   try {
     if (req.params.resource === 'users') {
       const parsed = z.object({
-        full_name: nameSchema, email: z.string().email().max(255),
-        password: managementPasswordSchema,
-        role: z.enum(['admin', 'lecturer', 'student']),
-        lecturer_id: objectIdSchema.nullable().optional(),
-        phone_number: z.union([z.string().regex(/^\+[1-9]\d{7,14}$/), z.literal('')]).optional().default(''),
-        phone_verified: z.boolean().optional().default(false)
-      }).safeParse(req.body);
-      if (!parsed.success) return badRequest(res, `Thông tin tài khoản không hợp lệ; mật khẩu cần tối thiểu ${MANAGEMENT_PASSWORD_MIN_LENGTH} ký tự.`);
+        full_name: nameSchema, department: nameSchema, email: z.string().email().max(255),
+        password: managedAccountPasswordSchema,
+        role: z.enum(['lecturer', 'student'])
+      }).strict().safeParse(req.body);
+      if (!parsed.success) return badRequest(res, 'Thông tin tài khoản không hợp lệ; chỉ được tạo tài khoản sinh viên/giảng viên với mật khẩu từ 8 đến 20 ký tự.');
       const email = normalizeEmail(parsed.data.email);
+      submittedEmail = email;
       if (!isRoleEmailValid(parsed.data.role, email)) {
         return badRequest(res, accountEmailError(parsed.data.role));
       }
-      if ((parsed.data.role === 'lecturer') !== Boolean(parsed.data.lecturer_id)) {
-        return badRequest(res, 'Chỉ tài khoản giảng viên được liên kết với hồ sơ giảng viên.');
+      const session = await models.User.db.startSession();
+      try {
+        let outcome;
+        await session.withTransaction(async () => {
+          if (await models.User.findOne({ email }).session(session)) {
+            outcome = { duplicate: true };
+            return;
+          }
+          let lecturer = null;
+          if (parsed.data.role === 'lecturer') {
+            lecturer = await models.Lecturer.findOne({ email }).session(session);
+            if (!lecturer) {
+              [lecturer] = await models.Lecturer.create([{
+                full_name: parsed.data.full_name,
+                department: parsed.data.department,
+                email
+              }], { session });
+            } else {
+              lecturer.full_name = parsed.data.full_name;
+              lecturer.department = parsed.data.department;
+              await lecturer.save({ session });
+            }
+            const linkedUser = await models.User.findOne({ lecturer_id: lecturer._id }).session(session);
+            if (linkedUser) {
+              outcome = { profileConflict: true };
+              return;
+            }
+          }
+          const [user] = await models.User.create([{
+            full_name: parsed.data.full_name,
+            department: parsed.data.department,
+            email,
+            password_hash: await bcrypt.hash(parsed.data.password, 12),
+            role: parsed.data.role,
+            lecturer_id: lecturer?._id || null
+          }], { session });
+          outcome = { user };
+        });
+        if (outcome?.duplicate) {
+          return res.status(409).json({ error: 'Tài khoản đã có trên hệ thống' });
+        }
+        if (outcome?.profileConflict) {
+          return res.status(409).json({ error: 'Hồ sơ giảng viên đã liên kết với một tài khoản khác.' });
+        }
+        return res.status(201).json({ id: String(outcome.user._id), message: 'Cấp tài khoản thành công' });
+      } finally {
+        await session.endSession();
       }
-      if (parsed.data.role !== 'student' && (parsed.data.phone_number || parsed.data.phone_verified)) {
-        return badRequest(res, 'Chỉ tài khoản sinh viên được đăng ký số điện thoại khôi phục.');
-      }
-      if (parsed.data.phone_verified && !parsed.data.phone_number) {
-        return badRequest(res, 'Cần nhập số điện thoại trước khi xác nhận đã xác minh.');
-      }
-      if (parsed.data.lecturer_id && !(await models.Lecturer.exists({ _id: parsed.data.lecturer_id }))) {
-        return badRequest(res, 'Không tìm thấy hồ sơ giảng viên được chọn.');
-      }
-      const user = await models.User.create({
-        full_name: parsed.data.full_name, email,
-        password_hash: await bcrypt.hash(parsed.data.password, 12), role: parsed.data.role,
-        lecturer_id: parsed.data.lecturer_id || null,
-        phone_number: parsed.data.role === 'student' ? parsed.data.phone_number : '',
-        phone_verified: parsed.data.role === 'student' && parsed.data.phone_verified
-      });
-      return res.status(201).json({ id: String(user._id), message: 'Đã tạo tài khoản.' });
     }
     const resource = resources[req.params.resource];
     if (!resource) return res.status(404).json({ error: 'Danh mục quản lý không tồn tại.' });
@@ -642,13 +708,24 @@ router.post('/admin/:resource', requireRole('admin'), async (req, res, next) => 
       if (await models.SurveyPeriod.exists({ status: 'open' })) {
         return res.status(409).json({ error: 'Không thể thay đổi câu hỏi dùng chung khi có khảo sát đang mở.' });
       }
-      if (parsed.data.is_active && await models.SurveyQuestion.countDocuments({ is_active: true }) >= 100) {
+      if (parsed.data.is_active === true && await models.SurveyQuestion.countDocuments({ is_active: true }) >= 100) {
         return badRequest(res, 'Không thể có quá 100 câu hỏi chung đang hoạt động.');
       }
     }
-    const item = await resource.model.create(parsed.data);
+    const data = req.params.resource === 'questions'
+      ? { ...parsed.data, category: '', is_active: parsed.data.is_active ?? true }
+      : parsed.data;
+    const item = await resource.model.create(data);
     return res.status(201).json({ id: String(item._id), message: 'Đã thêm dữ liệu.' });
   } catch (error) {
+    if (error.code === 11000 && submittedEmail) {
+      if (await models.User.exists({ email: submittedEmail })) {
+        return res.status(409).json({ error: 'Tài khoản đã có trên hệ thống' });
+      }
+      if (await models.Lecturer.exists({ email: submittedEmail })) {
+        return res.status(409).json({ error: 'Email này đã được dùng cho một hồ sơ giảng viên khác.' });
+      }
+    }
     return next(error);
   }
 });
@@ -657,10 +734,51 @@ router.put('/admin/users/:id/status', requireRole('admin'), async (req, res, nex
   const id = asId(req.params.id);
   const parsed = z.object({ is_active: z.coerce.boolean() }).safeParse(req.body);
   if (!id || !parsed.success) return badRequest(res, 'Trạng thái tài khoản không hợp lệ.');
-  if (String(req.user.id) === String(id) && !parsed.data.is_active) return badRequest(res, 'Không thể tự vô hiệu hóa tài khoản đang đăng nhập.');
+  if (String(req.user.id) === String(id)) return badRequest(res, 'Không thể thay đổi trạng thái tài khoản đang đăng nhập.');
   try {
-    const result = await models.User.updateOne({ _id: id }, { $set: { is_active: parsed.data.is_active } });
+    const result = await models.User.updateOne({
+      _id: id, role: { $in: ['student', 'lecturer'] }
+    }, { $set: { is_active: parsed.data.is_active } });
+    if (!result.matchedCount && await models.User.exists({ _id: id, role: 'admin' })) {
+      return res.status(403).json({ error: 'Tài khoản admin là tài khoản cố định, không thể khóa hoặc mở từ đây.' });
+    }
     return result.matchedCount ? res.json({ message: 'Đã cập nhật trạng thái tài khoản.' }) : res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put('/admin/users/:id/phone-verification', requireRole('admin'), async (req, res, next) => {
+  const id = asId(req.params.id);
+  const parsed = z.object({ phone_verified: z.boolean() }).strict().safeParse(req.body);
+  if (!id || !parsed.success) return badRequest(res, 'Trạng thái xác minh số điện thoại không hợp lệ.');
+  try {
+    const user = await models.User.findOne({
+      _id: id,
+      role: { $in: ['student', 'lecturer'] },
+      is_active: true
+    });
+    if (!user) return res.status(404).json({ error: 'Không tìm thấy tài khoản đang hoạt động.' });
+    if (parsed.data.phone_verified && !user.phone_number) {
+      return badRequest(res, 'Người dùng cần tự thêm số điện thoại trong hồ sơ trước khi xác minh.');
+    }
+    const result = await models.User.updateOne(
+      {
+        _id: id,
+        role: { $in: ['student', 'lecturer'] },
+        is_active: true,
+        phone_number: user.phone_number
+      },
+      { $set: { phone_verified: parsed.data.phone_verified } }
+    );
+    if (!result.matchedCount) {
+      return res.status(409).json({ error: 'Số điện thoại đã thay đổi. Hãy tải lại danh sách trước khi xác minh.' });
+    }
+    return res.json({
+      message: parsed.data.phone_verified
+        ? 'Đã xác minh số điện thoại.'
+        : 'Đã bỏ xác minh số điện thoại.'
+    });
   } catch (error) {
     return next(error);
   }
@@ -669,47 +787,101 @@ router.put('/admin/users/:id/status', requireRole('admin'), async (req, res, nex
 router.put('/admin/users/:id', requireRole('admin'), async (req, res, next) => {
   const id = asId(req.params.id);
   const parsed = z.object({
-    full_name: nameSchema, email: z.string().email().max(255),
-    password: managementPasswordSchema.optional().or(z.literal('')),
-    role: z.enum(['admin', 'lecturer', 'student']),
-    lecturer_id: objectIdSchema.nullable().optional(),
-    phone_number: z.union([z.string().regex(/^\+[1-9]\d{7,14}$/), z.literal('')]).optional().default(''),
-    phone_verified: z.boolean().optional().default(false)
-  }).safeParse(req.body);
+    full_name: nameSchema, department: nameSchema, email: z.string().email().max(255),
+    password: managedAccountPasswordSchema.optional().or(z.literal('')),
+    role: z.enum(['lecturer', 'student'])
+  }).strict().safeParse(req.body);
   if (!id || !parsed.success) return badRequest(res, 'Thông tin tài khoản không hợp lệ.');
   const email = normalizeEmail(parsed.data.email);
   if (!isRoleEmailValid(parsed.data.role, email)) {
     return badRequest(res, accountEmailError(parsed.data.role));
   }
-  if ((parsed.data.role === 'lecturer') !== Boolean(parsed.data.lecturer_id)) {
-    return badRequest(res, 'Chỉ tài khoản giảng viên được liên kết với hồ sơ giảng viên.');
-  }
-  if (parsed.data.role !== 'student' && (parsed.data.phone_number || parsed.data.phone_verified)) {
-    return badRequest(res, 'Chỉ tài khoản sinh viên được đăng ký số điện thoại khôi phục.');
-  }
-  if (parsed.data.phone_verified && !parsed.data.phone_number) {
-    return badRequest(res, 'Cần nhập số điện thoại trước khi xác nhận đã xác minh.');
-  }
-  if (String(req.user.id) === String(id) && parsed.data.role !== 'admin') return badRequest(res, 'Không thể tự hạ quyền tài khoản đang đăng nhập.');
+  if (String(req.user.id) === String(id)) return badRequest(res, 'Không thể thay đổi tài khoản đang đăng nhập.');
+  let session;
   try {
-    if (parsed.data.lecturer_id && !(await models.Lecturer.exists({ _id: parsed.data.lecturer_id }))) {
-      return badRequest(res, 'Không tìm thấy hồ sơ giảng viên được chọn.');
-    }
-    const update = {
-      full_name: parsed.data.full_name, email,
-      role: parsed.data.role, lecturer_id: parsed.data.lecturer_id || null,
-      phone_number: parsed.data.role === 'student' ? parsed.data.phone_number : '',
-      phone_verified: parsed.data.role === 'student' && parsed.data.phone_verified
-    };
-    const updateOperation = { $set: update };
-    if (parsed.data.password) {
-      update.password_hash = await bcrypt.hash(parsed.data.password, 12);
-      updateOperation.$inc = { auth_version: 1 };
-    }
-    const result = await models.User.updateOne({ _id: id }, updateOperation, { runValidators: true });
-    return result.matchedCount ? res.json({ message: 'Đã cập nhật tài khoản.' }) : res.status(404).json({ error: 'Không tìm thấy tài khoản.' });
+    session = await models.User.db.startSession();
+    let outcome;
+    await session.withTransaction(async () => {
+      const existing = await models.User.findById(id).session(session);
+      if (!existing) {
+        outcome = { status: 404, error: 'Không tìm thấy tài khoản.' };
+        return;
+      }
+      if (existing.role === 'admin') {
+        outcome = { status: 403, error: 'Tài khoản admin là tài khoản cố định, không thể chỉnh sửa từ đây.' };
+        return;
+      }
+      if (await models.User.findOne({ email }).session(session).then((user) => user && String(user._id) !== id)) {
+        outcome = { status: 409, error: 'Tài khoản đã có trên hệ thống' };
+        return;
+      }
+
+      let lecturerId = null;
+      if (parsed.data.role === 'lecturer') {
+        let lecturer = existing.role === 'lecturer' && existing.lecturer_id
+          ? await models.Lecturer.findById(existing.lecturer_id).session(session)
+          : null;
+        if (lecturer) {
+          const emailProfile = await models.Lecturer.findOne({ email }).session(session);
+          if (emailProfile && String(emailProfile._id) !== String(lecturer._id)) {
+            outcome = { status: 409, error: 'Email này đã được dùng cho một hồ sơ giảng viên khác.' };
+            return;
+          }
+        } else {
+          lecturer = await models.Lecturer.findOne({ email }).session(session);
+          if (!lecturer) {
+            [lecturer] = await models.Lecturer.create([{
+              full_name: parsed.data.full_name,
+              department: parsed.data.department,
+              email
+            }], { session });
+          }
+          const linkedUser = await models.User.findOne({ lecturer_id: lecturer._id }).session(session);
+          if (linkedUser && String(linkedUser._id) !== id) {
+            outcome = { status: 409, error: 'Hồ sơ giảng viên này đã liên kết với tài khoản khác.' };
+            return;
+          }
+        }
+        lecturer.full_name = parsed.data.full_name;
+        lecturer.department = parsed.data.department;
+        lecturer.email = email;
+        await lecturer.save({ session });
+        lecturerId = lecturer._id;
+      }
+
+      const update = {
+        full_name: parsed.data.full_name,
+        department: parsed.data.department,
+        email,
+        role: parsed.data.role,
+        lecturer_id: lecturerId
+      };
+      const updateOperation = { $set: update };
+      if (parsed.data.password) {
+        update.password_hash = await bcrypt.hash(parsed.data.password, 12);
+        updateOperation.$inc = { auth_version: 1 };
+      }
+      const result = await models.User.updateOne(
+        { _id: id, role: { $in: ['student', 'lecturer'] } },
+        updateOperation,
+        { runValidators: true, session }
+      );
+      outcome = result.matchedCount
+        ? { message: 'Đã cập nhật tài khoản.' }
+        : { status: 404, error: 'Không tìm thấy tài khoản.' };
+    });
+    if (outcome.error) return res.status(outcome.status).json({ error: outcome.error });
+    return res.json({ message: outcome.message });
   } catch (error) {
+    if (error.code === 11000) {
+      const existingAccount = await models.User.findOne({ email });
+      if (existingAccount && String(existingAccount._id) !== id) {
+        return res.status(409).json({ error: 'Tài khoản đã có trên hệ thống' });
+      }
+    }
     return next(error);
+  } finally {
+    if (session) await session.endSession();
   }
 });
 
@@ -724,7 +896,7 @@ router.put('/admin/:resource/:id', requireRole('admin'), async (req, res, next) 
     if (req.params.resource === 'questions' && await models.SurveyPeriod.exists({ status: 'open' })) {
       return res.status(409).json({ error: 'Không thể thay đổi câu hỏi dùng chung khi có khảo sát đang mở.' });
     }
-    if (req.params.resource === 'questions' && parsed.data.is_active) {
+    if (req.params.resource === 'questions' && parsed.data.is_active === true) {
       const question = await models.SurveyQuestion.findById(id).select('is_active');
       if (!question) return res.status(404).json({ error: 'Không tìm thấy dữ liệu.' });
       if (!question.is_active && await models.SurveyQuestion.countDocuments({ is_active: true }) >= 100) {
@@ -938,15 +1110,17 @@ function resourceSchema(resource, body) {
   } else if (resource === 'classes') {
     schema = z.object({ code: z.string().trim().min(1).max(30), name: nameSchema, academic_year: z.string().trim().min(1).max(20), semester: z.string().trim().max(30).optional().default('') });
   } else if (resource === 'questions') {
-    schema = z.object({ text: z.string().trim().min(5).max(1000), category: nameSchema.max(100), is_active: z.coerce.boolean().default(true) });
+    schema = z.object({
+      text: z.string().trim().min(5).max(1000),
+      question_type: z.enum(['likert', 'text']),
+      is_active: z.coerce.boolean().optional()
+    });
   } else if (resource === 'lecturer-questions') {
     schema = z.object({
       text: z.string().trim().min(5).max(1000),
-      category: nameSchema.max(100),
       description: z.string().trim().max(500).optional().default(''),
-      is_required: z.coerce.boolean().default(false),
       is_active: z.coerce.boolean().default(true)
-    });
+    }).transform((data) => ({ ...data, category: '', is_required: true }));
   }
   if (!schema) return { success: false, error: 'Danh mục quản lý không tồn tại.' };
   return schema.safeParse(body);

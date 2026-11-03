@@ -4,7 +4,9 @@ const fs = require('fs/promises');
 const path = require('path');
 const { getPool, closePool } = require('../config/mysql');
 
-const version = '001-initial-schema';
+const initialVersion = '001-initial-schema';
+const departmentVersion = '002-user-department';
+const questionTypeVersion = '003-survey-question-type';
 
 async function migrate() {
   const pool = getPool();
@@ -17,17 +19,60 @@ async function migrate() {
         applied_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`
     );
-    const [rows] = await connection.execute(
+    let applied = false;
+    const [initialRows] = await connection.execute(
       'SELECT version FROM schema_migrations WHERE version = ?',
-      [version]
+      [initialVersion]
     );
-    if (rows.length) {
-      return false;
+    if (!initialRows.length) {
+      const statements = schema.split(/;\s*(?:\r?\n|$)/).map((statement) => statement.trim()).filter(Boolean);
+      for (const statement of statements) await connection.query(statement);
+      await connection.execute('INSERT INTO schema_migrations (version) VALUES (?)', [initialVersion]);
+      applied = true;
     }
-    const statements = schema.split(/;\s*(?:\r?\n|$)/).map((statement) => statement.trim()).filter(Boolean);
-    for (const statement of statements) await connection.query(statement);
-    await connection.execute('INSERT INTO schema_migrations (version) VALUES (?)', [version]);
-    return true;
+
+    const [departmentRows] = await connection.execute(
+      'SELECT version FROM schema_migrations WHERE version = ?',
+      [departmentVersion]
+    );
+    if (!departmentRows.length) {
+      const [columns] = await connection.execute(
+        `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'department'`
+      );
+      if (!columns.length) {
+        await connection.query(
+          "ALTER TABLE users ADD COLUMN department VARCHAR(150) NOT NULL DEFAULT '' AFTER lecturer_id"
+        );
+      }
+      await connection.query(
+        `UPDATE users AS user_account
+         INNER JOIN lecturers AS lecturer_profile ON lecturer_profile.id = user_account.lecturer_id
+         SET user_account.department = lecturer_profile.department
+         WHERE user_account.role = 'lecturer' AND user_account.department = ''`
+      );
+      await connection.execute('INSERT INTO schema_migrations (version) VALUES (?)', [departmentVersion]);
+      applied = true;
+    }
+
+    const [questionTypeRows] = await connection.execute(
+      'SELECT version FROM schema_migrations WHERE version = ?',
+      [questionTypeVersion]
+    );
+    if (!questionTypeRows.length) {
+      const [columns] = await connection.execute(
+        `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'survey_questions' AND COLUMN_NAME = 'question_type'`
+      );
+      if (!columns.length) {
+        await connection.query(
+          "ALTER TABLE survey_questions ADD COLUMN question_type ENUM('likert', 'text') NOT NULL DEFAULT 'likert' AFTER category"
+        );
+      }
+      await connection.execute('INSERT INTO schema_migrations (version) VALUES (?)', [questionTypeVersion]);
+      applied = true;
+    }
+    return applied;
   } finally {
     connection.release();
   }

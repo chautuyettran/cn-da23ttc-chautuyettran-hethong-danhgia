@@ -69,6 +69,17 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
   }
 
   async function startServer() {
+    await models.EvaluationPolicy.updateOne(
+      { key: 'global' },
+      { $setOnInsert: {
+        key: 'global',
+        scope: 'survey',
+        max_submissions: 1,
+        allow_revisions: false,
+        min_report_responses: Number(process.env.MIN_REPORT_RESPONSES || 5)
+      } },
+      { upsert: true, runValidators: true }
+    );
     server = app.listen(0, '127.0.0.1');
     await new Promise((resolve, reject) => {
       server.once('listening', resolve);
@@ -90,7 +101,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     await connectDatabase();
     await startServer();
     const token = `${Date.now()}${Math.floor(Math.random() * 1000000)}`;
-    const password = `Integration-${token}-Password`;
+    const password = 'Integration8!';
     const studentEmail = `${String(Math.floor(Math.random() * 1000000000)).padStart(9, '0')}@st.tvu.edu.vn`;
     const {
       provisionLecturer, provisionLecturerAccount
@@ -129,6 +140,11 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
       password_hash: await bcrypt.hash(password, 4), role: 'admin'
     });
     created.users.push(admin._id);
+    const fixedAdmin = await models.User.create({
+      full_name: 'Fixed Integration Admin', email: `fixed-admin-${token}@example.test`,
+      password_hash: await bcrypt.hash(password, 4), role: 'admin'
+    });
+    created.users.push(fixedAdmin._id);
     const lecturer = await models.Lecturer.create({
       full_name: 'Integration Lecturer', department: 'Integration',
       email: `integration-${token}@tvu.edu.vn`
@@ -151,7 +167,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     const repeatedProvisioning = await provisionLecturer(models.User, models.Lecturer, {
       LECTURER_NAME: 'Changed Name Must Not Apply',
       LECTURER_EMAIL: `provisioned-${token}@tvu.edu.vn`,
-      LECTURER_PASSWORD: `Different-${token}-password`,
+      LECTURER_PASSWORD: 'Different8Pass!',
       LECTURER_DEPARTMENT: 'Changed Department Must Not Apply'
     });
     assert.equal(repeatedProvisioning.created, false);
@@ -164,7 +180,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
       {
         name: 'Must not overwrite the existing profile',
         email: `provisioned-${token}@tvu.edu.vn`,
-        password: `Another-${token}-secure`,
+        password: 'Another8Pass!',
         department: 'Must not overwrite'
       },
       { activateExisting: true }
@@ -234,7 +250,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     });
     created.assignments.push(otherAssignment._id);
     const question = await models.SurveyQuestion.create({
-      text: 'Integration test question?', category: 'Integration'
+      text: 'Integration test question?', category: 'Integration', question_type: 'text'
     });
     created.questions.push(question._id);
     const survey = await models.SurveyPeriod.create({
@@ -250,13 +266,133 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     const lecturerCookie = await login(lecturerUser.email);
     const studentCookie = await login(student.email);
     const outsiderCookie = await login(outsider.email);
+    const managedStudentId = `${String(Math.floor(Math.random() * 1_000_000_000)).padStart(9, '0')}`;
+    const managedStudentEmail = `${managedStudentId}@st.tvu.edu.vn`;
+    const managedStudentPassword = 'TrialPass8!';
+    const managedStudent = await request('/api/admin/users', {
+      cookie: adminCookie, method: 'POST',
+      body: {
+        full_name: 'Managed Integration Student', department: 'Student Integration', email: managedStudentEmail,
+        password: managedStudentPassword, role: 'student'
+      }
+    });
+    assert.equal(managedStudent.response.status, 201, JSON.stringify(managedStudent.data));
+    assert.equal(managedStudent.data.message, 'Cấp tài khoản thành công');
+    created.users.push(managedStudent.data.id);
+    const duplicateStudent = await request('/api/admin/users', {
+      cookie: adminCookie, method: 'POST',
+      body: {
+        full_name: 'Duplicate Student', department: 'Student Integration', email: managedStudentEmail,
+        password: managedStudentPassword, role: 'student'
+      }
+    });
+    assert.equal(duplicateStudent.response.status, 409);
+    assert.equal(duplicateStudent.data.error, 'Tài khoản đã có trên hệ thống');
+    const managedLecturerEmail = `managed-${token}@tvu.edu.vn`;
+    const managedLecturerPassword = 'Lecturer8Pass!';
+    const managedLecturer = await request('/api/admin/users', {
+      cookie: adminCookie, method: 'POST',
+      body: {
+        full_name: 'Managed Integration Lecturer', department: 'Integration', email: managedLecturerEmail,
+        password: managedLecturerPassword, role: 'lecturer'
+      }
+    });
+    assert.equal(managedLecturer.response.status, 201, JSON.stringify(managedLecturer.data));
+    const managedLecturerUser = await models.User.findById(managedLecturer.data.id);
+    const managedLecturerProfile = await models.Lecturer.findById(managedLecturerUser.lecturer_id);
+    assert.equal(managedLecturerProfile.full_name, 'Managed Integration Lecturer');
+    assert.equal(managedLecturerProfile.department, 'Integration');
+    created.lecturers.push(managedLecturerProfile._id);
+    created.users.push(managedLecturer.data.id);
+    assert.equal((await request('/api/admin/users', { cookie: adminCookie })).data.items
+      .some((item) => item.id === managedStudent.data.id && item.role === 'student' &&
+        item.department === 'Student Integration'), true);
+    const updatedManagedStudent = await request(`/api/admin/users/${managedStudent.data.id}`, {
+      cookie: adminCookie, method: 'PUT',
+      body: {
+        full_name: 'Updated Managed Student', department: 'Updated Student Faculty',
+        email: managedStudentEmail, password: '', role: 'student'
+      }
+    });
+    assert.equal(updatedManagedStudent.response.status, 200, JSON.stringify(updatedManagedStudent.data));
+    assert.equal((await models.User.findById(managedStudent.data.id)).department, 'Updated Student Faculty');
+    const managedStudentCookie = await login(managedStudentEmail, managedStudentPassword);
+    const selfAddedPhone = await request('/api/student/profile', {
+      cookie: managedStudentCookie,
+      method: 'PATCH',
+      body: {
+        full_name: 'Updated Managed Student',
+        phone_number: '+84901234567',
+        github_url: ''
+      }
+    });
+    assert.equal(selfAddedPhone.response.status, 200, JSON.stringify(selfAddedPhone.data));
+    assert.equal(selfAddedPhone.data.profile.phoneNumber, '+84901234567');
+    assert.equal((await models.User.findById(managedStudent.data.id)).phone_verified, false);
+    const verifiedPhone = await request(`/api/admin/users/${managedStudent.data.id}/phone-verification`, {
+      cookie: adminCookie, method: 'PUT', body: { phone_verified: true }
+    });
+    assert.equal(verifiedPhone.response.status, 200, JSON.stringify(verifiedPhone.data));
+    let managedStudentRecord = await models.User.findById(managedStudent.data.id);
+    assert.equal(managedStudentRecord.phone_number, '+84901234567');
+    assert.equal(managedStudentRecord.phone_verified, true);
+    const adminPhoneEdit = await request(`/api/admin/users/${managedStudent.data.id}`, {
+      cookie: adminCookie, method: 'PUT',
+      body: {
+        full_name: 'Updated Managed Student', department: 'Updated Student Faculty',
+        email: managedStudentEmail, password: '', role: 'student',
+        phone_number: '+84987654321'
+      }
+    });
+    assert.equal(adminPhoneEdit.response.status, 400);
+    managedStudentRecord = await models.User.findById(managedStudent.data.id);
+    assert.equal(managedStudentRecord.phone_number, '+84901234567');
+    const unverifiedPhone = await request(`/api/admin/users/${managedStudent.data.id}/phone-verification`, {
+      cookie: adminCookie, method: 'PUT', body: { phone_verified: false }
+    });
+    assert.equal(unverifiedPhone.response.status, 200, JSON.stringify(unverifiedPhone.data));
+    assert.equal((await models.User.findById(managedStudent.data.id)).phone_verified, false);
+    const updatedManagedLecturer = await request(`/api/admin/users/${managedLecturer.data.id}`, {
+      cookie: adminCookie, method: 'PUT',
+      body: {
+        full_name: 'Updated Managed Lecturer', department: 'Updated Lecturer Faculty',
+        email: managedLecturerEmail, password: '', role: 'lecturer'
+      }
+    });
+    assert.equal(updatedManagedLecturer.response.status, 200, JSON.stringify(updatedManagedLecturer.data));
+    const updatedLecturerProfile = await models.Lecturer.findById(managedLecturerUser.lecturer_id);
+    assert.equal(updatedLecturerProfile.full_name, 'Updated Managed Lecturer');
+    assert.equal(updatedLecturerProfile.department, 'Updated Lecturer Faculty');
+    assert.equal((await request('/api/auth/login', {
+      method: 'POST', body: { email: managedStudentEmail, password: managedStudentPassword }
+    })).response.status, 200);
+    assert.equal((await request('/api/auth/login', {
+      method: 'POST', body: { email: managedLecturerEmail, password: managedLecturerPassword }
+    })).response.status, 200);
+    assert.equal((await request('/api/admin/users', {
+      cookie: adminCookie, method: 'POST',
+      body: {
+        full_name: 'Not an admin', email: `test-admin-${token}@example.test`,
+        password: 'TrialPass8!', role: 'admin'
+      }
+    })).response.status, 400);
+    assert.equal((await request(`/api/admin/users/${fixedAdmin._id}`, {
+      cookie: adminCookie, method: 'PUT',
+      body: {
+        full_name: fixedAdmin.full_name, department: 'Integration', email: `${managedStudentId}@st.tvu.edu.vn`, role: 'student',
+        password: ''
+      }
+    })).response.status, 403);
+    assert.equal((await request(`/api/admin/users/${fixedAdmin._id}/status`, {
+      cookie: adminCookie, method: 'PUT', body: { is_active: false }
+    })).response.status, 403);
     const lateGlobalQuestion = await models.SurveyQuestion.create({
-      text: `Global question added later ${token}`, category: 'Global integration'
+      text: `Global question added later ${token}`, category: 'Global integration', question_type: 'likert'
     });
     created.questions.push(lateGlobalQuestion._id);
     const blockedGlobalQuestionChange = await request('/api/admin/questions', {
       cookie: adminCookie, method: 'POST',
-      body: { text: `Blocked global question ${token}`, category: 'Global integration', is_active: true }
+      body: { text: `Blocked global question ${token}`, question_type: 'likert' }
     });
     assert.equal(blockedGlobalQuestionChange.response.status, 409);
     const normalizedLecturerLogin = await request('/api/auth/login', {
@@ -331,25 +467,57 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     await startServer();
     const afterRestart = await request('/api/admin/courses', { cookie: adminCookie });
     assert.ok(afterRestart.data.items.some((item) => item.id === persistentCourse.data.id));
+    const accountsAfterRestart = await request('/api/admin/users', { cookie: adminCookie });
+    assert.ok(accountsAfterRestart.data.items.some((item) => item.id === managedStudent.data.id));
+    assert.ok(accountsAfterRestart.data.items.some((item) => item.id === managedLecturer.data.id));
+    assert.equal((await request('/api/auth/login', {
+      method: 'POST', body: { email: managedStudentEmail, password: managedStudentPassword }
+    })).response.status, 200);
     const removePersistentCourse = await request(`/api/admin/courses/${persistentCourse.data.id}`, {
       cookie: adminCookie, method: 'DELETE'
     });
     assert.equal(removePersistentCourse.response.status, 200);
 
     const available = await request('/api/surveys/available', { cookie: studentCookie });
+    assert.equal(available.response.status, 200, JSON.stringify(available.data));
     assert.ok(available.data.surveys.some((item) => item.id === String(survey._id)));
     const eligibleSurvey = await request(`/api/surveys/${survey._id}`, { cookie: studentCookie });
     assert.equal(eligibleSurvey.response.status, 200);
     assert.equal(eligibleSurvey.data.survey.id, String(survey._id));
     assert.equal(eligibleSurvey.data.questions[0].id, String(question._id));
+    assert.equal(eligibleSurvey.data.questions.find((item) => item.id === String(question._id)).required, false);
     assert.ok(eligibleSurvey.data.questions.some((item) => item.id === String(lateGlobalQuestion._id)));
     assert.equal((await request(`/api/surveys/${survey._id}`, { cookie: outsiderCookie })).response.status, 404);
-    const answers = eligibleSurvey.data.questions.map((item) => ({ questionId: item.id, score: 4 }));
+    const answers = eligibleSurvey.data.questions.map((item) => item.question_type === 'text'
+      ? { questionId: item.id, responseText: 'Câu trả lời thử nghiệm.' }
+      : { questionId: item.id, score: 4 });
+    const textQuestion = eligibleSurvey.data.questions.find((item) => item.question_type === 'text');
+    const ratingQuestion = eligibleSurvey.data.questions.find((item) => item.question_type === 'likert');
+    const wrongTextAnswerType = await request(`/api/surveys/${survey._id}/submit`, {
+      cookie: studentCookie, method: 'POST',
+      body: { answers: [{ questionId: textQuestion.id, score: 4 }, ...answers.filter((answer) => answer.questionId !== textQuestion.id)] }
+    });
+    assert.equal(wrongTextAnswerType.response.status, 400);
+    const missingRequiredRating = await request(`/api/surveys/${survey._id}/submit`, {
+      cookie: studentCookie, method: 'POST',
+      body: { answers: answers.filter((answer) => answer.questionId !== ratingQuestion.id) }
+    });
+    assert.equal(missingRequiredRating.response.status, 400);
     const invalidEvaluation = await request(`/api/surveys/${survey._id}/submit`, {
       cookie: studentCookie, method: 'POST',
-      body: { answers: [{ ...answers[0], score: 6 }] }
+      body: { answers: [{ questionId: ratingQuestion.id, score: 6 }] }
     });
     assert.equal(invalidEvaluation.response.status, 400);
+    const overlongWrittenAnswer = await request(`/api/surveys/${survey._id}/submit`, {
+      cookie: studentCookie, method: 'POST',
+      body: {
+        answers: [
+          { questionId: textQuestion.id, responseText: Array(201).fill('từ').join(' ') },
+          ...answers.filter((answer) => answer.questionId !== textQuestion.id)
+        ]
+      }
+    });
+    assert.equal(overlongWrittenAnswer.response.status, 400);
     const deniedEvaluation = await request(`/api/surveys/${survey._id}/submit`, {
       cookie: outsiderCookie, method: 'POST', body: { answers }
     });
@@ -372,6 +540,8 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     assert.equal(await models.Evaluation.countDocuments({ survey_id: survey._id }), policy.max_submissions);
     const storedEvaluation = await models.Evaluation.findOne({ survey_id: survey._id }).lean();
     assert.equal(Object.hasOwn(storedEvaluation, 'student_id'), false);
+    assert.equal(storedEvaluation.answers[0].response_text, 'Câu trả lời thử nghiệm.');
+    assert.equal(storedEvaluation.answers[1].score, 4);
     assert.equal(await models.SubmissionRecord.countDocuments({
       survey_id: survey._id, student_id: student._id
     }), 1);
@@ -445,7 +615,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
       cookie: lecturerCookie, method: 'POST',
       body: {
         assignmentId: String(assignment._id), text: `Lecturer question ${token}`,
-        category: 'Additional', description: 'Integration question', required: true
+        description: 'Integration question'
       }
     });
     assert.equal(additionalQuestion.response.status, 201, JSON.stringify(additionalQuestion.data));
@@ -456,9 +626,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
         cookie: lecturerCookie, method: 'PUT',
         body: {
           text: `Updated lecturer question ${token}`,
-          category: 'Additional updated',
-          description: 'Updated integration question',
-          required: true
+          description: 'Updated integration question'
         }
       }
     );
@@ -479,9 +647,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
         cookie: adminCookie, method: 'PUT',
         body: {
           text: `Admin updated lecturer question ${token}`,
-          category: 'Admin updated',
           description: 'Changed by administrator',
-          is_required: true,
           is_active: true
         }
       }
@@ -519,9 +685,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
       body: {
         assignmentId: String(assignment._id),
         surveyId: String(draftSurvey._id),
-        text: `Required lecturer survey question ${token}`,
-        category: 'Supplemental',
-        required: true
+        text: `Required lecturer survey question ${token}`
       }
     });
     assert.equal(scopedQuestion.response.status, 201, JSON.stringify(scopedQuestion.data));
@@ -555,10 +719,10 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     assert.equal(shortPassword.response.status, 400);
     const adminPasswordChange = await request('/api/auth/change-password', {
       cookie: adminCookie, method: 'POST',
-      body: { currentPassword: password, newPassword: `New-${token}-secure`, confirmPassword: `New-${token}-secure` }
+      body: { currentPassword: password, newPassword: 'NewTrial8!Secure', confirmPassword: 'NewTrial8!Secure' }
     });
     assert.equal(adminPasswordChange.response.status, 403);
-    const changedPassword = `New-${token}-secure`;
+    const changedPassword = 'NewTrial8!Secure';
     const passwordChange = await request('/api/auth/change-password', {
       cookie: studentCookie, method: 'POST',
       body: { currentPassword: password, newPassword: changedPassword, confirmPassword: changedPassword }
@@ -570,7 +734,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     const storedStudent = await models.User.findById(student._id).select('+password_hash').lean();
     assert.equal(await bcrypt.compare(changedPassword, storedStudent.password_hash), true);
 
-    const changedLecturerPassword = `Lecturer-${token}-new`;
+    const changedLecturerPassword = 'Lecturer8!New';
     const lecturerPasswordChange = await request('/api/auth/change-password', {
       cookie: lecturerCookie, method: 'POST',
       body: {

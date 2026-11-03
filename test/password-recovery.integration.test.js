@@ -21,7 +21,7 @@ test('MySQL-backed student recovery validates identity, CAPTCHA, SMS OTP, and on
   const { createRecoveryRouter } = require('../backend/routes/recovery');
   const { digest, randomToken, CAPTCHA_TTL_MS, OTP_TTL_MS } = require('../backend/services/password-recovery');
   const secret = process.env.JWT_SECRET;
-  const records = { users: [], classes: [], enrollments: [] };
+  const records = { users: [], lecturers: [], classes: [], enrollments: [] };
   const challengeIds = [];
   let server;
   let requestCount = 0;
@@ -34,6 +34,11 @@ test('MySQL-backed student recovery validates identity, CAPTCHA, SMS OTP, and on
   const studentId = String(Math.floor(Math.random() * 1000000000)).padStart(9, '0');
   const email = `${studentId}@st.tvu.edu.vn`;
   const phone = `+849${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`;
+  const lecturerEmail = `recovery-${testMarker}@tvu.edu.vn`;
+  const lecturerPhone = `+848${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`;
+  const lecturerName = `Recovery Lecturer ${testMarker}`;
+  const lecturerDepartment = 'Integration Recovery';
+  const lecturerIdentityKey = `lecturer:${lecturerName}:${lecturerDepartment}`;
   const classCode = `RC${testMarker}`.slice(0, 30).toUpperCase();
 
   async function closeServer() {
@@ -56,6 +61,9 @@ test('MySQL-backed student recovery validates identity, CAPTCHA, SMS OTP, and on
     if (records.users.length) {
       await models.User.deleteMany({ _id: { $in: records.users } });
     }
+    if (records.lecturers.length) {
+      await models.Lecturer.deleteMany({ _id: { $in: records.lecturers } });
+    }
     if (records.classes.length) {
       await models.ClassSection.deleteMany({ _id: { $in: records.classes } });
     }
@@ -65,15 +73,17 @@ test('MySQL-backed student recovery validates identity, CAPTCHA, SMS OTP, and on
       const requestWindow = Math.floor(timestamp / (60 * 60 * 1000));
       const ipRequestWindow = Math.floor(timestamp / (15 * 60 * 1000));
       const resendWindow = Math.floor(timestamp / (60 * 60 * 1000));
-      for (const address of [email, '111111111@st.tvu.edu.vn']) {
+      for (const address of [email, lecturerEmail, lecturerIdentityKey, '111111111@st.tvu.edu.vn']) {
         rateKeys.add(digest(`request-account:${digest(address, secret)}:${requestWindow}`, secret));
       }
-      for (const number of [phone, '+84999999999']) {
+      for (const number of [phone, lecturerPhone, '+84999999999']) {
         rateKeys.add(digest(`request-phone:${digest(number, secret)}:${requestWindow}`, secret));
       }
       rateKeys.add(digest(`request-ip:${digest(ip, secret)}:${ipRequestWindow}`, secret));
       rateKeys.add(digest(`resend-account:${digest(email, secret)}:${resendWindow}`, secret));
+      rateKeys.add(digest(`resend-account:${digest(lecturerEmail, secret)}:${resendWindow}`, secret));
       rateKeys.add(digest(`resend-phone:${digest(phone, secret)}:${resendWindow}`, secret));
+      rateKeys.add(digest(`resend-phone:${digest(lecturerPhone, secret)}:${resendWindow}`, secret));
       rateKeys.add(digest(`resend-ip:${digest(ip, secret)}:${resendWindow}`, secret));
     }
     await models.RecoveryThrottle.deleteMany({ key: { $in: [...rateKeys] } });
@@ -285,13 +295,21 @@ test('MySQL-backed student recovery validates identity, CAPTCHA, SMS OTP, and on
     });
     assert.equal(verified.response.status, 200, JSON.stringify(verified.data));
     assert.match(verified.data.resetToken, /^[a-f\d]{64}$/i);
+    const recoveredStudent = await request('/api/auth/recovery/account-info', {
+      resetToken: verified.data.resetToken
+    });
+    assert.equal(recoveredStudent.response.status, 200, JSON.stringify(recoveredStudent.data));
+    assert.equal(recoveredStudent.data.profile.email, email);
+    assert.equal(recoveredStudent.data.profile.studentId, studentId);
+    assert.deepEqual(recoveredStudent.data.profile.classes, [`Recovery integration class ${testMarker}`]);
+    assert.equal(Object.hasOwn(recoveredStudent.data.profile, 'password_hash'), false);
     assert.equal((await request('/api/auth/recovery/verify-otp', {
       challengeId: issued.challenge.challengeId, otp
     })).response.status, 400);
 
     assert.equal((await request('/api/auth/recovery/reset-password', {
       resetToken: verified.data.resetToken,
-      password: 'new-recovery-password',
+      password: 'NewPass8!Secure',
       confirmPassword: 'different-password'
     })).response.status, 400);
     assert.equal((await request('/api/auth/recovery/reset-password', {
@@ -301,13 +319,13 @@ test('MySQL-backed student recovery validates identity, CAPTCHA, SMS OTP, and on
     })).response.status, 400);
     const reset = await request('/api/auth/recovery/reset-password', {
       resetToken: verified.data.resetToken,
-      password: 'new-recovery-password',
-      confirmPassword: 'new-recovery-password'
+      password: 'NewPass8!Secure',
+      confirmPassword: 'NewPass8!Secure'
     });
     assert.equal(reset.response.status, 200, JSON.stringify(reset.data));
     assert.equal(await models.User.countDocuments({ _id: user._id }), 1);
     const savedUser = await models.User.findById(user._id).select('+password_hash').lean();
-    assert.equal(await bcrypt.compare('new-recovery-password', savedUser.password_hash), true);
+    assert.equal(await bcrypt.compare('NewPass8!Secure', savedUser.password_hash), true);
     assert.equal(savedUser.role, 'student');
     assert.equal(savedUser.is_active, true);
     assert.equal(savedUser.phone_number, phone);
@@ -321,7 +339,7 @@ test('MySQL-backed student recovery validates identity, CAPTCHA, SMS OTP, and on
     assert.equal((await request('/api/auth/me', null, 'GET', `session=${cookie}`)).response.status, 401);
 
     const newLogin = await request('/api/auth/login', {
-      email, password: 'new-recovery-password'
+      email, password: 'NewPass8!Secure'
     });
     assert.equal(newLogin.response.status, 200);
     assert.equal((await request('/api/auth/login', { email, password })).response.status, 401);
@@ -369,6 +387,59 @@ test('MySQL-backed student recovery validates identity, CAPTCHA, SMS OTP, and on
     const unchangedAdministrator = await models.User.findById(administrator._id)
       .select('+password_hash').lean();
     assert.equal(await bcrypt.compare(password, unchangedAdministrator.password_hash), true);
+
+    const lecturer = await models.Lecturer.create({
+      full_name: lecturerName,
+      department: lecturerDepartment,
+      email: lecturerEmail
+    });
+    records.lecturers.push(lecturer._id);
+    const lecturerUser = await models.User.create({
+      full_name: lecturerName,
+      email: lecturerEmail,
+      password_hash: await bcrypt.hash(password, 4),
+      role: 'lecturer',
+      lecturer_id: lecturer._id,
+      phone_number: lecturerPhone,
+      phone_verified: true
+    });
+    records.users.push(lecturerUser._id);
+    const lecturerChallenge = await captcha();
+    const lecturerRequest = await request('/api/auth/recovery/request-otp', {
+      challengeId: lecturerChallenge.challengeId,
+      captcha: lecturerChallenge.solution,
+      purpose: 'recover',
+      role: 'lecturer',
+      email: '',
+      fullName: lecturerName,
+      department: lecturerDepartment,
+      phoneNumber: lecturerPhone
+    });
+    assert.equal(lecturerRequest.response.status, 200, JSON.stringify(lecturerRequest.data));
+    assert.equal(sentMessages.at(-1).to, lecturerPhone);
+    const lecturerOtp = sentMessages.at(-1).code;
+    const lecturerVerified = await request('/api/auth/recovery/verify-otp', {
+      challengeId: lecturerChallenge.challengeId,
+      otp: lecturerOtp
+    });
+    assert.equal(lecturerVerified.response.status, 200, JSON.stringify(lecturerVerified.data));
+    const recoveredLecturer = await request('/api/auth/recovery/account-info', {
+      resetToken: lecturerVerified.data.resetToken
+    });
+    assert.equal(recoveredLecturer.response.status, 200, JSON.stringify(recoveredLecturer.data));
+    assert.equal(recoveredLecturer.data.profile.email, lecturerEmail);
+    assert.equal(recoveredLecturer.data.profile.department, lecturerDepartment);
+    const lecturerReset = await request('/api/auth/recovery/reset-password', {
+      resetToken: lecturerVerified.data.resetToken,
+      password: 'LecturerNew8!',
+      confirmPassword: 'LecturerNew8!'
+    });
+    assert.equal(lecturerReset.response.status, 200, JSON.stringify(lecturerReset.data));
+    const lecturerLogin = await request('/api/auth/login', {
+      email: lecturerEmail,
+      password: 'LecturerNew8!'
+    });
+    assert.equal(lecturerLogin.response.status, 200);
   } finally {
     await cleanup();
   }

@@ -98,10 +98,9 @@ router.get('/questions', async (req, res, next) => {
           ? (surveyTitles.get(String(question.survey_id)) || survey?.title || '')
           : '',
         text: question.text,
-        category: question.category,
         description: question.description,
         questionType: question.question_type,
-        required: question.is_required,
+        required: true,
         active: question.is_active
       }))
     });
@@ -180,10 +179,10 @@ router.post('/questions', async (req, res, next) => {
       assignment_id: assignment._id,
       survey_id: parsed.data.surveyId || null,
       text: parsed.data.text,
-      category: parsed.data.category,
+      category: '',
       description: parsed.data.description,
       question_type: 'likert',
-      is_required: parsed.data.required,
+      is_required: true,
       is_active: true
     });
     return res.status(201).json({
@@ -239,9 +238,9 @@ router.put('/questions/:id', async (req, res, next) => {
       return res.status(409).json({ error: 'Không thể thay đổi câu hỏi khi đợt đánh giá đang mở.' });
     }
     question.text = parsed.data.text;
-    question.category = parsed.data.category;
+    question.category = '';
     question.description = parsed.data.description;
-    question.is_required = parsed.data.required;
+    question.is_required = true;
     await question.save();
     return res.json({
       question: serializeLecturerQuestion(question),
@@ -274,10 +273,7 @@ const lecturerQuestionInput = z.object({
   assignmentId: idSchema,
   surveyId: idSchema.optional().or(z.literal('')),
   text: z.string().trim().min(5).max(1000),
-  category: z.string().trim().min(1).max(100),
   description: z.string().trim().max(500).optional().default(''),
-  questionType: z.literal('likert').optional().default('likert'),
-  required: z.boolean().optional().default(false)
 }).strict().transform((values) => ({
   ...values,
   surveyId: values.surveyId || ''
@@ -285,9 +281,7 @@ const lecturerQuestionInput = z.object({
 
 const lecturerQuestionUpdate = z.object({
   text: z.string().trim().min(5).max(1000),
-  category: z.string().trim().min(1).max(100),
   description: z.string().trim().max(500).optional().default(''),
-  required: z.boolean().optional().default(false)
 }).strict();
 
 function serializeLecturerQuestion(question) {
@@ -296,10 +290,9 @@ function serializeLecturerQuestion(question) {
     assignmentId: String(question.assignment_id),
     surveyId: question.survey_id ? String(question.survey_id) : '',
     text: question.text,
-    category: question.category,
     description: question.description,
     questionType: question.question_type,
-    required: question.is_required,
+    required: true,
     active: question.is_active
   };
 }
@@ -374,9 +367,9 @@ async function buildLecturerAnalytics(lecturerId, filters) {
       if (!Number.isFinite(answer.score) || answer.score < 1 || answer.score > 5) continue;
       stat.scores.push(answer.score);
       stat.distribution[answer.score - 1] += 1;
-      const key = `${answer.category}\u0000${answer.text}`;
+      const key = String(answer.question_id || answer.text);
       const criterion = stat.criteria.get(key) || {
-        category: answer.category, text: answer.text, total: 0, count: 0
+        text: answer.text, total: 0, count: 0
       };
       criterion.total += answer.score;
       criterion.count += 1;
@@ -395,7 +388,6 @@ async function buildLecturerAnalytics(lecturerId, filters) {
     const suppressed = responses > 0 && responses < policy.min_report_responses;
     const eligible = eligibleBySurvey.get(String(stat.survey._id)) || 0;
     const criteria = suppressed ? [] : [...stat.criteria.values()].map((criterion) => ({
-      category: criterion.category,
       text: criterion.text,
       average: Number((criterion.total / criterion.count).toFixed(2)),
       answerCount: criterion.count
@@ -460,9 +452,9 @@ async function buildLecturerAnalytics(lecturerId, filters) {
       group.responseCount += 1;
       for (const answer of evaluation.answers || []) {
         if (!Number.isFinite(answer.score) || answer.score < 1 || answer.score > 5) continue;
-        const criterionKey = `${answer.category}\u0000${answer.text}`;
+        const criterionKey = String(answer.question_id || answer.text);
         const criterion = group.criteria.get(criterionKey) || {
-          category: answer.category, text: answer.text, total: 0, count: 0
+          text: answer.text, total: 0, count: 0
         };
         criterion.total += answer.score;
         criterion.count += 1;
@@ -491,7 +483,6 @@ async function buildLecturerAnalytics(lecturerId, filters) {
         ? Number((group.scoreTotal / group.scoreCount).toFixed(2))
         : null,
       criteria: suppressed ? [] : [...group.criteria.values()].map((criterion) => ({
-        category: criterion.category,
         text: criterion.text,
         average: Number((criterion.total / criterion.count).toFixed(2)),
         answerCount: criterion.count
@@ -515,9 +506,9 @@ async function buildLecturerAnalytics(lecturerId, filters) {
   const summaryCriteria = new Map();
   for (const period of visiblePeriods) {
     for (const criterion of period.criteria) {
-      const key = `${criterion.category}\u0000${criterion.text}`;
+      const key = criterion.text;
       const aggregate = summaryCriteria.get(key) || {
-        category: criterion.category, text: criterion.text, total: 0, count: 0
+        text: criterion.text, total: 0, count: 0
       };
       aggregate.total += criterion.average * criterion.answerCount;
       aggregate.count += criterion.answerCount;
@@ -551,7 +542,7 @@ async function buildLecturerAnalytics(lecturerId, filters) {
           : null
       },
       criteria: [...summaryCriteria.values()].map((criterion) => ({
-        label: `${criterion.category}: ${criterion.text}`,
+        label: criterion.text,
         averageScore: Number((criterion.total / criterion.count).toFixed(2)),
         answerCount: criterion.count
       })),
@@ -571,7 +562,7 @@ async function buildLecturerAnalytics(lecturerId, filters) {
         responseCount: group.completedEvaluations,
         averageScore: group.averageOverall,
         criteria: group.criteria.map((criterion) => ({
-          label: `${criterion.category}: ${criterion.text}`,
+          label: criterion.text,
           averageScore: criterion.average
         }))
       })),

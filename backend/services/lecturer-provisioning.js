@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
 const {
-  MANAGEMENT_PASSWORD_MIN_LENGTH, normalizeEmail, isRoleEmailValid
+  managedAccountPasswordSchema, normalizeEmail, isRoleEmailValid
 } = require('../validators/account');
 
 const TEST_LECTURER_EMAIL = 'ngocdanthanhtvu@tvu.edu.vn';
@@ -12,7 +12,7 @@ function readLecturerConfiguration(environment) {
   const missing = required.filter((key) => !String(environment[key] || '').trim());
   if (missing.length) {
     throw new Error(
-      `Thiếu ${missing.join(', ')} trong tệp .env. Cần mật khẩu tối thiểu ${MANAGEMENT_PASSWORD_MIN_LENGTH} ký tự.`
+      'Thiếu thông tin bắt buộc trong tệp .env. Mật khẩu phải dài từ 8 đến 20 ký tự.'
     );
   }
   const name = String(environment.LECTURER_NAME).trim();
@@ -25,8 +25,8 @@ function readLecturerConfiguration(environment) {
   if (!isRoleEmailValid('lecturer', email) || !/^[^\s@]+@tvu\.edu\.vn$/.test(email)) {
     throw new Error('LECTURER_EMAIL phải sử dụng tên miền @tvu.edu.vn.');
   }
-  if (password.length < MANAGEMENT_PASSWORD_MIN_LENGTH || password.length > 200) {
-    throw new Error(`LECTURER_PASSWORD phải dài từ ${MANAGEMENT_PASSWORD_MIN_LENGTH} đến 200 ký tự.`);
+  if (!managedAccountPasswordSchema.safeParse(password).success) {
+    throw new Error('LECTURER_PASSWORD phải dài từ 8 đến 20 ký tự.');
   }
   return { name, department, email, password };
 }
@@ -36,8 +36,8 @@ function readTestLecturerConfiguration(environment) {
   if (!password.trim()) {
     throw new Error('Thiếu TEST_LECTURER_PASSWORD trong .env; hãy nhập mật khẩu thử nghiệm cục bộ rồi chạy lại.');
   }
-  if (password.length < MANAGEMENT_PASSWORD_MIN_LENGTH || password.length > 200) {
-    throw new Error(`TEST_LECTURER_PASSWORD phải dài từ ${MANAGEMENT_PASSWORD_MIN_LENGTH} đến 200 ký tự.`);
+  if (!managedAccountPasswordSchema.safeParse(password).success) {
+    throw new Error('TEST_LECTURER_PASSWORD phải dài từ 8 đến 20 ký tự.');
   }
   const name = String(environment.TEST_LECTURER_NAME || TEST_LECTURER_DEFAULT_NAME).trim();
   const department = String(environment.TEST_LECTURER_DEPARTMENT || TEST_LECTURER_DEFAULT_DEPARTMENT).trim();
@@ -85,6 +85,7 @@ async function provisionLecturerAccount(UserModel, LecturerModel, config, option
       if (!user) {
         user = await UserModel.create([{
           full_name: config.name,
+          department: config.department,
           email: config.email,
           password_hash: await bcrypt.hash(config.password, 12),
           role: 'lecturer',
@@ -96,6 +97,10 @@ async function provisionLecturerAccount(UserModel, LecturerModel, config, option
         user.lecturer_id = lecturer._id;
         await user.save({ session });
         created = true;
+      }
+      if (!user.department) {
+        user.department = config.department;
+        await user.save({ session });
       }
       const activated = Boolean(options.activateExisting && !user.is_active);
       if (activated) {

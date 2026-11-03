@@ -5,7 +5,7 @@ const { authenticateCredentials } = require('../backend/services/authentication'
 const { provisionStudentAccount } = require('../backend/services/student-provisioning');
 const { requireRole } = require('../backend/middleware/auth');
 const {
-  MANAGEMENT_PASSWORD_MIN_LENGTH, managementPasswordSchema
+  MANAGEMENT_PASSWORD_MIN_LENGTH, managementPasswordSchema, managedAccountPasswordSchema
 } = require('../backend/validators/account');
 
 function createUserModel(records) {
@@ -108,4 +108,11 @@ test('management account password policy remains at least 12 characters', () => 
   assert.equal(managementPasswordSchema.safeParse('short9').success, false);
   assert.equal(managementPasswordSchema.safeParse('twelve-char').success, false);
   assert.equal(managementPasswordSchema.safeParse('valid-password').success, true);
+});
+
+test('student and lecturer passwords must be between 8 and 20 characters', () => {
+  assert.equal(managedAccountPasswordSchema.safeParse('Pass8!').success, false);
+  assert.equal(managedAccountPasswordSchema.safeParse('Pass8!Ok').success, true);
+  assert.equal(managedAccountPasswordSchema.safeParse('A'.repeat(20)).success, true);
+  assert.equal(managedAccountPasswordSchema.safeParse('A'.repeat(21)).success, false);
 });

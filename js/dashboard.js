@@ -93,17 +93,22 @@ async function loadCharts(role) {
   const distribution = [0, 0, 0, 0, 0];
   for (const report of reports) {
     for (const question of report.questions) {
-      const current = scores.get(question.category) || { total: 0, count: 0 };
-      current.total += question.average * report.responses;
-      current.count += report.responses;
-      scores.set(question.category, current);
+      if (question.average === null) continue;
+      const ratingCount = question.distribution.reduce((total, count) => total + count, 0);
+      if (!ratingCount) continue;
+      const current = scores.get(question.text) || { total: 0, count: 0 };
+      current.total += question.average * ratingCount;
+      current.count += ratingCount;
+      scores.set(question.text, current);
       question.distribution.forEach((count, index) => { distribution[index] += count; });
     }
     if (!lecturers.has(report.lecturer)) lecturers.set(report.lecturer, { total: 0, count: 0 });
     const lecturer = lecturers.get(report.lecturer);
     for (const question of report.questions) {
-      lecturer.total += question.average * report.responses;
-      lecturer.count += report.responses;
+      if (question.average === null) continue;
+      const ratingCount = question.distribution.reduce((total, count) => total + count, 0);
+      lecturer.total += question.average * ratingCount;
+      lecturer.count += ratingCount;
     }
   }
   const entries = [...scores.entries()].slice(0, 12);

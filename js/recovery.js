@@ -4,9 +4,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const form = document.getElementById('recovery-form');
   const identityFields = document.getElementById('identity-fields');
   const otpFields = document.getElementById('otp-fields');
+  const recoveredAccount = document.getElementById('recovered-account');
   const passwordFields = document.getElementById('password-fields');
   const captchaImage = document.getElementById('captcha-image');
   const captchaInput = document.getElementById('captcha-answer');
+  const resetPasswordButton = document.getElementById('reset-after-recovery');
+  const retryAccountInfoButton = document.getElementById('retry-account-info');
   const resendButton = document.getElementById('resend-otp');
   const countdown = document.getElementById('resend-countdown');
   let purpose = '';
@@ -30,6 +33,15 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('refresh-captcha').addEventListener('click', loadCaptcha);
   document.getElementById('resend-otp').addEventListener('click', resendOtp);
+  document.getElementById('recovery-role').addEventListener('change', updateIdentityFields);
+  resetPasswordButton.addEventListener('click', () => {
+    phase = 'password';
+    recoveredAccount.classList.add('d-none');
+    passwordFields.classList.remove('d-none');
+    setDisabled(passwordFields, false);
+    document.getElementById('new-password').focus();
+  });
+  retryAccountInfoButton.addEventListener('click', loadAccountInfo);
   document.querySelectorAll('[data-password-toggle]').forEach((button) => {
     button.addEventListener('click', () => {
       const input = document.getElementById(button.dataset.passwordToggle);
@@ -52,19 +64,35 @@ document.addEventListener('DOMContentLoaded', () => {
     form.reset();
     identityFields.classList.remove('d-none');
     otpFields.classList.add('d-none');
+    recoveredAccount.classList.add('d-none');
     passwordFields.classList.add('d-none');
+    retryAccountInfoButton.classList.add('d-none');
+    resetPasswordButton.classList.add('d-none');
+    document.getElementById('account-info-error').classList.add('d-none');
     setDisabled(identityFields, false);
     setDisabled(otpFields, true);
     setDisabled(passwordFields, true);
     document.getElementById('request-otp').textContent = 'Gửi mã xác minh';
-    document.getElementById('mode-title').textContent = nextPurpose === 'recover' ? 'Lấy lại mật khẩu' : 'Đổi mật khẩu';
+    document.getElementById('mode-title').textContent = nextPurpose === 'recover' ? 'Khôi phục tài khoản' : 'Đổi mật khẩu';
     document.getElementById('mode-description').textContent = nextPurpose === 'recover'
-      ? 'Xác minh thông tin sinh viên và số điện thoại đã đăng ký để đặt mật khẩu mới.'
+      ? 'Xác minh hồ sơ và điện thoại đã đăng ký để xem lại email, thông tin cơ bản hoặc đặt mật khẩu mới.'
       : 'Xác minh số điện thoại đã đăng ký bằng OTP trước khi đổi mật khẩu.';
+    updateIdentityFields();
     modes.classList.add('d-none');
     panel.classList.remove('d-none');
     App.showAlert('');
     await loadCaptcha();
+  }
+
+  function updateIdentityFields() {
+    const role = document.getElementById('recovery-role').value;
+    const isStudent = role === 'student';
+    document.getElementById('student-identity').classList.toggle('d-none', !isStudent);
+    document.getElementById('lecturer-identity').classList.toggle('d-none', isStudent);
+    document.getElementById('student-id').required = isStudent;
+    document.getElementById('student-class').required = isStudent;
+    document.getElementById('lecturer-name').required = !isStudent;
+    document.getElementById('lecturer-department').required = !isStudent;
   }
 
   async function loadCaptcha() {
@@ -94,9 +122,15 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function requestOtp() {
-    if (document.getElementById('student-email').validity.typeMismatch ||
-        !document.getElementById('student-email').value.toLowerCase().endsWith('@st.tvu.edu.vn')) {
-      App.showAlert('Email phải sử dụng miền @st.tvu.edu.vn.');
+    const role = document.getElementById('recovery-role').value;
+    const email = document.getElementById('student-email').value.trim().toLowerCase();
+    const validDomain = !email || (role === 'student'
+      ? email.endsWith('@st.tvu.edu.vn')
+      : email.endsWith('@tvu.edu.vn'));
+    if (!validDomain) {
+      App.showAlert(role === 'student'
+        ? 'Email sinh viên phải sử dụng miền @st.tvu.edu.vn.'
+        : 'Email giảng viên phải sử dụng miền @tvu.edu.vn.');
       return;
     }
     const button = document.getElementById('request-otp');
@@ -108,9 +142,12 @@ document.addEventListener('DOMContentLoaded', () => {
           challengeId,
           purpose,
           captcha: captchaInput.value.trim(),
-          email: document.getElementById('student-email').value.trim(),
+          role,
+          email,
           studentId: document.getElementById('student-id').value.trim(),
           classCode: document.getElementById('student-class').value.trim(),
+          fullName: document.getElementById('lecturer-name').value.trim(),
+          department: document.getElementById('lecturer-department').value.trim(),
           phoneNumber: document.getElementById('registered-phone').value.trim()
         })
       });
@@ -160,17 +197,64 @@ document.addEventListener('DOMContentLoaded', () => {
         body: JSON.stringify({ challengeId, otp: document.getElementById('otp-code').value.trim() })
       });
       resetToken = result.resetToken;
-      phase = 'password';
+      phase = 'verified';
       setDisabled(otpFields, true);
-      setDisabled(passwordFields, false);
       otpFields.classList.add('d-none');
-      passwordFields.classList.remove('d-none');
-      App.showAlert(result.message, 'success');
+      recoveredAccount.classList.remove('d-none');
+      await loadAccountInfo();
     } catch (error) {
       App.showAlert(error.message);
     } finally {
       App.setBusy(button, false);
     }
+  }
+
+  async function loadAccountInfo() {
+    const button = retryAccountInfoButton;
+    App.setBusy(button, true, 'Đang tải…');
+    try {
+      const account = await App.api('/api/auth/recovery/account-info', {
+        method: 'POST',
+        body: JSON.stringify({ resetToken })
+      });
+      renderRecoveredAccount(account.profile);
+      document.getElementById('account-info-error').classList.add('d-none');
+      retryAccountInfoButton.classList.add('d-none');
+      resetPasswordButton.classList.remove('d-none');
+      App.showAlert('Đã xác minh OTP. Bạn có thể xem thông tin tài khoản hoặc đặt lại mật khẩu.', 'success');
+    } catch (error) {
+      const errorMessage = document.getElementById('account-info-error');
+      errorMessage.textContent = error.message;
+      errorMessage.classList.remove('d-none');
+      retryAccountInfoButton.classList.remove('d-none');
+      App.showAlert(error.message);
+    } finally {
+      App.setBusy(button, false);
+    }
+  }
+
+  function renderRecoveredAccount(profile) {
+    const details = document.getElementById('recovered-account-details');
+    details.replaceChildren();
+    const fields = [
+      ['Họ và tên', profile.fullName],
+      ['Email đăng nhập', profile.email],
+      ['Vai trò', profile.role === 'lecturer' ? 'Giảng viên' : 'Sinh viên'],
+      ['Số điện thoại', profile.phoneNumber],
+      ...(profile.studentId ? [['Mã số sinh viên', profile.studentId]] : []),
+      ...(profile.classes?.length ? [['Lớp', profile.classes.join(', ')]] : []),
+      ...(profile.department ? [['Khoa / bộ môn', profile.department]] : []),
+      ...(profile.githubUrl ? [['GitHub', profile.githubUrl]] : [])
+    ];
+    fields.forEach(([label, value]) => {
+      const term = document.createElement('dt');
+      term.className = 'col-sm-4';
+      term.textContent = label;
+      const description = document.createElement('dd');
+      description.className = 'col-sm-8';
+      description.textContent = value || 'Chưa cập nhật';
+      details.append(term, description);
+    });
   }
 
   async function changePassword() {
