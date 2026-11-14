@@ -49,6 +49,16 @@ function userView(user) {
   return { id: String(user._id), name: user.full_name, email: user.email, role: user.role };
 }
 
+async function lecturerAccountIds(lecturers) {
+  const lecturerIds = [...new Set(lecturers
+    .filter(Boolean)
+    .map((lecturer) => String(lecturer._id || lecturer)))];
+  if (!lecturerIds.length) return new Map();
+  const users = await models.User.find({ lecturer_id: { $in: lecturerIds } })
+    .select('_id lecturer_id').lean();
+  return new Map(users.map((user) => [String(user.lecturer_id), String(user._id)]));
+}
+
 function duplicateError(error) {
   return error?.code === 11000;
 }
@@ -628,8 +638,10 @@ router.get('/admin/:resource', requireRole('admin'), async (req, res, next) => {
           populate: [{ path: 'course_id', select: 'title' }, { path: 'class_id', select: 'name' }]
         })
         .sort({ createdAt: -1 }).lean();
+      const accountIds = await lecturerAccountIds(items.map((item) => item.lecturer_id));
       return res.json({ items: items.map((item) => ({
         id: String(item._id),
+        lecturer_account_id: accountIds.get(String(item.lecturer_id?._id || '')) || '',
         lecturer_name: item.lecturer_id?.full_name || '',
         course_title: item.assignment_id?.course_id?.title || '',
         class_name: item.assignment_id?.class_id?.name || '',
@@ -640,6 +652,13 @@ router.get('/admin/:resource', requireRole('admin'), async (req, res, next) => {
       })) });
     }
     const items = await resource.model.find().sort({ createdAt: -1 }).lean();
+    if (req.params.resource === 'lecturers') {
+      const accountIds = await lecturerAccountIds(items);
+      return res.json({ items: items.map((item) => ({
+        ...serialize(item),
+        account_id: accountIds.get(String(item._id)) || ''
+      })) });
+    }
     return res.json({ items: items.map(serialize) });
   } catch (error) {
     return next(error);
@@ -1093,8 +1112,10 @@ router.get('/admin/assignments/list', requireRole('admin'), async (req, res, nex
   try {
     const assignments = await models.TeachingAssignment.find()
       .populate('lecturer_id', 'full_name').populate('course_id', 'title code').populate('class_id', 'name').sort({ createdAt: -1 }).lean();
+    const accountIds = await lecturerAccountIds(assignments.map((item) => item.lecturer_id));
     return res.json({ items: assignments.map((item) => ({
       id: String(item._id), lecturer_id: String(item.lecturer_id?._id || ''),
+      lecturer_account_id: accountIds.get(String(item.lecturer_id?._id || '')) || '',
       course_id: String(item.course_id?._id || ''), class_id: String(item.class_id?._id || ''),
       lecturer_name: item.lecturer_id?.full_name || '', course_title: item.course_id?.title || '',
       class_name: item.class_id?.name || '', academic_year: item.academic_year, semester: item.semester
@@ -1130,11 +1151,13 @@ router.get('/admin/surveys/list', requireRole('admin'), async (req, res, next) =
       path: 'assignment_id',
       populate: [{ path: 'lecturer_id', select: 'full_name' }, { path: 'course_id', select: 'title' }, { path: 'class_id', select: 'name' }]
     }).sort({ createdAt: -1 }).lean();
+    const accountIds = await lecturerAccountIds(periods.map((period) => period.assignment_id?.lecturer_id));
     return res.json({ items: periods.map((period) => ({
       id: String(period._id), title: period.title, status: period.status, ends_at: period.ends_at,
       course_title: period.assignment_id?.course_id?.title || '',
       class_name: period.assignment_id?.class_id?.name || '',
-      lecturer_name: period.assignment_id?.lecturer_id?.full_name || ''
+      lecturer_name: period.assignment_id?.lecturer_id?.full_name || '',
+      lecturer_account_id: accountIds.get(String(period.assignment_id?.lecturer_id?._id || '')) || ''
     })) });
   } catch (error) {
     return next(error);

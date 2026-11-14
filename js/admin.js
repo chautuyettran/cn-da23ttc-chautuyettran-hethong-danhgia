@@ -124,7 +124,8 @@ function renderForm(values = {}) {
     note.textContent = 'Chọn Sửa ở câu hỏi hiện có để cập nhật. Câu hỏi giảng viên chỉ được tạo từ cổng giảng viên.';
     form.append(note);
   } else if (resource === 'assignments') {
-    addSelectField('lecturer_id', 'Giảng viên', '/api/admin/lecturers');
+    addSelectField('lecturer_id', 'Giảng viên', '/api/admin/lecturers', (item) =>
+      `${item.account_id || 'Chưa cấp ID'} · ${item.full_name}`);
     addSelectField('course_id', 'Học phần', '/api/admin/courses');
     addSelectField('class_id', 'Lớp học', '/api/admin/classes');
     form.append(makeField({ key: 'academic_year', label: 'Năm học', required: true }));
@@ -142,7 +143,8 @@ function renderForm(values = {}) {
     note.textContent = 'Tất cả câu hỏi chung đang hoạt động sẽ tự động hiển thị trong mọi khảo sát.';
     form.append(note);
   } else if (resource === 'enrollments') {
-    addSelectField('student_id', 'Sinh viên', '/api/admin/students', (item) => `${item.full_name} · ${item.email}`);
+    addSelectField('student_id', 'Sinh viên', '/api/admin/students', (item) =>
+      `${item.id} · ${item.full_name} · ${item.email}`);
     addSelectField('class_id', 'Lớp học', '/api/admin/classes');
   }
   const submit = document.createElement('button');
@@ -321,12 +323,13 @@ async function loadList() {
     const columns = resource === 'policy' ? ['scope', 'max_submissions', 'allow_revisions', 'min_report_responses'] :
       resource === 'accounts' ? ['id', 'full_name', 'department', 'email', 'role', 'phone_number', 'phone_verified', 'is_active'] :
       ['student-users', 'lecturer-users'].includes(resource) ? ['id', 'full_name', 'department', 'email', 'is_active'] :
-      resource === 'assignments' ? ['id', 'lecturer_name', 'course_title', 'class_name', 'academic_year', 'semester'] :
-      resource === 'surveys' ? ['id', 'title', 'course_title', 'class_name', 'status', 'ends_at'] :
-      resource === 'enrollments' ? ['full_name', 'email', 'class_name'] :
-      resource === 'lecturer-questions' ? ['id', 'lecturer_name', 'course_title', 'class_name', 'text', 'is_active'] :
+      resource === 'lecturers' ? ['id', 'account_id', 'full_name', 'department', 'email'] :
+      resource === 'assignments' ? ['id', 'lecturer_account_id', 'lecturer_name', 'course_title', 'class_name', 'academic_year', 'semester'] :
+      resource === 'surveys' ? ['id', 'lecturer_account_id', 'title', 'course_title', 'class_name', 'status', 'ends_at'] :
+      resource === 'enrollments' ? ['student_id', 'full_name', 'email', 'class_name'] :
+      resource === 'lecturer-questions' ? ['id', 'lecturer_account_id', 'lecturer_name', 'course_title', 'class_name', 'text', 'is_active'] :
       ['id', ...(fieldSets[resource] || []).map((field) => field.key)];
-    const labels = { id: ['accounts', 'student-users', 'lecturer-users'].includes(resource) ? 'ID tài khoản' : 'ID', full_name: 'Họ và tên', department: 'Khoa', email: 'Email', code: 'Mã', title: 'Tên', description: 'Mô tả', name: 'Tên lớp', academic_year: 'Năm học', semester: 'Học kỳ', text: 'Nội dung câu hỏi', question_type: 'Hình thức trả lời', is_active: 'Hoạt động', is_required: 'Bắt buộc', role: 'Vai trò', lecturer_id: 'ID giảng viên', lecturer_name: 'Giảng viên', course_title: 'Học phần', class_name: 'Lớp', status: 'Trạng thái', ends_at: 'Hạn kết thúc', class_id: 'ID lớp', scope: 'Phạm vi', max_submissions: 'Số lần gửi tối đa', allow_revisions: 'Cho phép chỉnh sửa', min_report_responses: 'Ngưỡng báo cáo', phone_number: 'Điện thoại khôi phục', phone_verified: 'Đã xác minh điện thoại' };
+    const labels = { id: resource === 'lecturers' ? 'ID hồ sơ' : ['accounts', 'student-users', 'lecturer-users'].includes(resource) ? 'ID tài khoản' : 'ID', account_id: 'ID tài khoản', student_id: 'ID tài khoản', lecturer_account_id: 'ID tài khoản giảng viên', full_name: 'Họ và tên', department: 'Khoa', email: 'Email', code: 'Mã', title: 'Tên', description: 'Mô tả', name: 'Tên lớp', academic_year: 'Năm học', semester: 'Học kỳ', text: 'Nội dung câu hỏi', question_type: 'Hình thức trả lời', is_active: 'Hoạt động', is_required: 'Bắt buộc', role: 'Vai trò', lecturer_id: 'ID giảng viên', lecturer_name: 'Giảng viên', course_title: 'Học phần', class_name: 'Lớp', status: 'Trạng thái', ends_at: 'Hạn kết thúc', class_id: 'ID lớp', scope: 'Phạm vi', max_submissions: 'Số lần gửi tối đa', allow_revisions: 'Cho phép chỉnh sửa', min_report_responses: 'Ngưỡng báo cáo', phone_number: 'Điện thoại khôi phục', phone_verified: 'Đã xác minh điện thoại' };
     const header = document.createElement('tr');
     [...columns.map((key) => labels[key] || key), 'Thao tác'].forEach((text) => {
       const th = document.createElement('th');
