@@ -5,6 +5,9 @@
 - Họ và tên: Châu Tuyết Trân
 - MSSV: 110122189
 - Lớp: DA23TTC
+- Số điện thoại: 0342218606
+- Mail sinh viên: 110122189@st.tvu.edu.vn
+- Mail cá nhân: chautuyettran12@gmail.com
 
 ## Cây thư mục
 
