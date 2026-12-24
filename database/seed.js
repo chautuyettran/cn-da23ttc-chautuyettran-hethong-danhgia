@@ -32,8 +32,10 @@ async function main() {
   const lecturer = await upsert(models.Lecturer, { email: 'lecturer.demo@tvu.edu.vn' }, {
     full_name: 'Giảng viên minh họa', department: 'Khoa minh họa', email: 'lecturer.demo@tvu.edu.vn'
   });
-  const course = await upsert(models.Course, { code: 'DEMO-101' }, {
-    code: 'DEMO-101', title: 'Học phần minh họa', description: 'Dữ liệu mẫu tổng hợp, không đại diện cho hồ sơ TVU.'
+  const course = await upsert(models.Course, { code: 'DEMO-101', lecturer_id: lecturer._id }, {
+    code: 'DEMO-101', title: 'Học phần minh họa',
+    description: 'Dữ liệu mẫu tổng hợp, không đại diện cho hồ sơ TVU.',
+    lecturer_id: lecturer._id
   });
   const section = await upsert(models.ClassSection, { code: 'DEMO-CLASS' }, {
     code: 'DEMO-CLASS', name: 'Lớp minh họa', academic_year: '2026-2027', semester: 'Học kỳ 1'
@@ -77,7 +79,7 @@ async function main() {
   if (studentEmail) {
     const normalizedStudentEmail = normalizeEmail(studentEmail);
     if (!studentIdFromEmail(normalizedStudentEmail)) {
-      throw new Error('SEED_STUDENT_EMAIL must be an MSSV of 6–12 digits followed by @st.tvu.edu.vn.');
+      throw new Error('SEED_STUDENT_EMAIL must be an MSSV of 6–20 digits followed by @st.tvu.edu.vn.');
     }
     const { user: student, created } = await provisionStudentAccount(models.User, normalizedStudentEmail);
     await models.Enrollment.updateOne(

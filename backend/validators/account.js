@@ -38,7 +38,7 @@ function studentIdFromEmail(email) {
   const normalized = normalizeEmail(email);
   if (!isRoleEmailValid('student', normalized)) return null;
   const localPart = normalized.slice(0, -EMAIL_DOMAINS.student.length);
-  return /^\d{6,12}$/.test(localPart) ? localPart : null;
+  return /^\d{6,20}$/.test(localPart) ? localPart : null;
 }
 
 module.exports = {

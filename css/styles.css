@@ -21,40 +21,78 @@ body {
   letter-spacing: .01em; 
 }
 
-.brand-logo { 
-  display: block; 
-  width: 42px; 
-  height: 42px; 
-  flex: 0 0 auto; 
-  object-fit: contain; 
+.university-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .75rem;
+  color: var(--navy);
+  text-decoration: none;
+  flex: 0 0 auto;
 }
 
-.login-brand { 
-  display: flex; 
-  align-items: center; 
-  gap: .8rem; 
+.university-seal {
+  display: block;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  object-fit: contain;
 }
 
-.login-logo { 
-  display: block; 
-  width: clamp(104px, 34vw, 156px); 
-  height: auto; 
-  max-height: 156px; 
-  object-fit: contain; 
+.university-divider {
+  width: 2px;
+  height: 32px;
+  flex: 0 0 auto;
+  background: currentColor;
 }
 
-.page-heading, .report-heading { 
+.university-name {
+  display: grid;
+  gap: .15rem;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.university-name strong {
+  font-size: .78rem;
+  font-weight: 800;
+  letter-spacing: .035em;
+}
+
+.university-name span {
+  font-size: .66rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+.login-brand {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  width: 100%;
+  margin-bottom: 1.5rem;
+}
+
+.login-brand .university-seal {
+  width: clamp(64px, 18vw, 86px);
+  height: clamp(64px, 18vw, 86px);
+}
+
+.login-brand .university-divider {
+  height: 54px;
+}
+
+.login-brand .university-name strong {
+  font-size: clamp(.85rem, 3.6vw, 1.1rem);
+}
+
+.login-brand .university-name span {
+  font-size: clamp(.68rem, 2.8vw, .86rem);
+}
+
+.report-heading {
   display: flex; 
   align-items: center; 
   gap: 1rem; 
-}
-
-.page-logo { 
-  display: block; 
-  width: 64px; 
-  height: 64px; 
-  flex: 0 0 auto; 
-  object-fit: contain; 
 }
 
 .report-heading { 
@@ -62,12 +100,16 @@ body {
   padding-bottom: 1rem; 
 }
 
-.report-logo { 
+.report-heading .university-seal {
   display: block; 
   width: 82px; 
   height: 82px; 
   flex: 0 0 auto; 
   object-fit: contain; 
+}
+
+.report-heading .university-divider {
+  height: 54px;
 }
 
 .eyebrow { 
@@ -119,12 +161,73 @@ body {
 }
 
 .login-page { 
-  background: radial-gradient(circle at 15% 10%, #deedf9, transparent 40%), var(--pale); 
+  background: linear-gradient(135deg, var(--navy), var(--blue));
 }
 .login-card { 
-  max-width: 440px; 
-  padding: 
-  clamp(1.5rem, 6vw, 2.5rem); 
+  max-width: 440px;
+  padding: clamp(1.5rem, 6vw, 2.5rem);
+  border-radius: .75rem;
+  box-shadow: 0 1.25rem 3.5rem rgb(12 25 77 / 25%);
+}
+.recovery-card {
+  max-width: 700px;
+  padding: clamp(.85rem, 2.5vw, 1.4rem);
+}
+.recovery-page .login-brand {
+  margin-bottom: .65rem;
+}
+.recovery-page .login-brand .university-seal {
+  width: 58px;
+  height: 58px;
+}
+.recovery-page .login-brand .university-divider {
+  height: 40px;
+}
+.recovery-title {
+  margin-bottom: .75rem;
+  font-size: 1.3rem;
+}
+.recovery-footer {
+  margin-top: .75rem;
+}
+#identity-fields:not(.d-none) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem 1rem;
+}
+#student-identity:not(.d-none),
+#lecturer-identity:not(.d-none) {
+  display: contents;
+}
+#identity-fields > .mb-3,
+#student-identity .mb-3,
+#lecturer-identity .mb-3 {
+  min-width: 0;
+  margin-bottom: 0 !important;
+}
+#identity-fields .recovery-full-row,
+#request-otp {
+  grid-column: 1 / -1;
+}
+#identity-fields .form-label {
+  margin-bottom: .25rem;
+}
+#identity-fields .form-control,
+#identity-fields .form-select {
+  min-height: 40px;
+}
+#identity-fields #captcha-answer {
+  margin-top: .35rem !important;
+}
+
+@media (max-width: 359px) {
+  #identity-fields:not(.d-none) {
+    grid-template-columns: 1fr;
+  }
+  #identity-fields .recovery-full-row,
+  #request-otp {
+    grid-column: auto;
+  }
 }
 .form-control, .form-select { 
   min-height: 44px; 
@@ -193,6 +296,58 @@ body {
   background: #f7fafc; 
   border-radius: .75rem; 
 }
+
+.admin-account-form-column .admin-form-wrap {
+  padding: .45rem;
+}
+
+.admin-account-form-column #form-title {
+  margin-bottom: .4rem;
+  font-size: 1rem;
+}
+
+.admin-account-form {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .3rem !important;
+}
+
+.admin-account-form .admin-field {
+  min-width: 0;
+}
+
+.admin-account-form .form-label {
+  margin-bottom: .2rem;
+  font-size: .78rem;
+}
+
+.admin-account-form .form-control {
+  min-height: 1.85rem;
+  padding: .3rem .5rem;
+  font-size: .84rem;
+}
+
+.admin-account-form .form-text {
+  font-size: .66rem;
+  line-height: 1.1;
+}
+
+.admin-account-form > button[type="submit"] {
+  grid-column: 1 / -1;
+  padding: .25rem .65rem;
+  align-self: center;
+}
+
+@media (min-width: 768px) {
+  .admin-account-form {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .admin-account-form > button[type="submit"] {
+    grid-column: 3 / -1;
+  }
+}
+
 .table { 
   --bs-table-bg: transparent; 
 }
@@ -210,23 +365,21 @@ body {
 }
 
 @media (max-width: 575px) {
-  .brand-logo { 
-    width: 36px; 
-    height: 36px; 
+  .admin-account-form {
+    grid-template-columns: 1fr;
   }
 
   .navbar-brand { 
     font-size: .95rem; 
   }
 
-  .page-logo { 
-    width: 52px; 
-    height: 52px; 
-  }
-
-  .report-logo { 
+  .report-heading .university-seal {
     width: 64px; 
     height: 64px; 
+  }
+
+  .report-heading .university-divider {
+    height: 44px;
   }
 
   .likert-guide { 
@@ -266,7 +419,7 @@ body {
     break-after: avoid; 
   }
 
-  .report-logo { 
+  .report-heading .university-seal {
     width: 72px; 
     height: 72px; 
     print-color-adjust: exact; 
@@ -278,48 +431,79 @@ body {
   }
 }
 
-.login-brand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
+.app-nav .university-brand {
+  color: #fff;
 }
 
-.login-brand .login-logo {
-  display: block;
-  max-width: 180px;
-  height: auto;
-  margin: 0;
+.app-nav .university-seal {
+  width: 36px;
+  height: 36px;
 }
 
-.login-brand-text {
-  display: block;
+.app-nav .university-divider {
+  height: 28px;
+}
+
+.app-nav .university-name strong {
+  font-size: .7rem;
+}
+
+.app-nav .university-name span {
+  font-size: .58rem;
+}
+
+.login-project-title {
+  color: var(--navy);
   text-align: center;
-  line-height: 1.4;
-  margin: 0;
-}
-
-.login-brand-text {
-  color: #4778a5;
-  font-size: 1.25rem;
-  text-transform: uppercase;
-  font-weight: bold;
-}
-
-.login-eyebrow {
-  color: var(--blue);
-  font-size: 0.72rem;
+  font-size: 1.2rem;
   font-weight: 750;
-  text-transform: uppercase;
-  text-align: center;
+  line-height: 1.45;
+  margin-bottom: 0;
+}
+
+.login-project-title::after {
+  display: block;
+  width: 3rem;
+  height: 4px;
+  margin: .8rem auto 1rem;
+  border-radius: 2px;
+  background: var(--blue);
+  content: "";
 }
 
 .login-title {
-  font-size: 1.8rem;
-  font-weight: 700;
-  text-transform: uppercase;
+  color: var(--navy);
+  font-size: 1.05rem;
+  font-weight: 650;
   text-align: center;
+  margin-bottom: 1.25rem;
+}
+
+.login-field-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: .5rem;
+}
+
+.login-field-heading a {
+  font-size: .875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.login-card .input-group .form-control {
+  min-width: 0;
+}
+
+.password-toggle {
+  width: 48px;
+  color: #667b8e;
+}
+
+.password-toggle svg {
+  width: 20px;
+  height: 20px;
 }
 
 .profile-avatar-card {

@@ -12,6 +12,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (user.role === 'admin') {
       document.getElementById('admin-link').classList.remove('d-none');
       document.getElementById('manage-button').classList.remove('d-none');
+      document.getElementById('stat-average-column').classList.add('d-none');
+      document.getElementById('overview-average-column').classList.add('d-none');
+      document.getElementById('rating-distribution-column').classList.add('d-none');
     }
     if (user.role === 'student') {
       document.getElementById('student-profile-link').classList.remove('d-none');
@@ -55,7 +58,7 @@ async function loadSurveys() {
   if (!surveys.length) {
     const empty = document.createElement('div');
     empty.className = 'col-12';
-    empty.innerHTML = '<div class="panel text-secondary">Hiện chưa có khảo sát nào dành cho lớp của bạn.</div>';
+    empty.innerHTML = '<div class="panel text-secondary">Chưa có câu hỏi khảo sát hoạt động cho các học phần thuộc lớp bạn đã ghi danh.</div>';
     list.append(empty);
     return;
   }
@@ -72,7 +75,9 @@ async function loadSurveys() {
     detail.textContent = `${survey.course_title} · ${survey.lecturer_name} · ${survey.class_name}`;
     const status = document.createElement('p');
     status.className = survey.submitted ? 'text-success small' : 'text-secondary small';
-    status.textContent = `${survey.attemptsUsed} / ${survey.maxSubmissions} lượt đã gửi · còn ${survey.attemptsRemaining} lượt · hạn ${formatDate(survey.ends_at)}`;
+    status.textContent = survey.continuous
+      ? `Khảo sát luôn mở · ${survey.attemptsUsed} / ${survey.maxSubmissions} lượt đã gửi · còn ${survey.attemptsRemaining} lượt`
+      : `${survey.attemptsUsed} / ${survey.maxSubmissions} lượt đã gửi · còn ${survey.attemptsRemaining} lượt · hạn ${formatDate(survey.ends_at)}`;
     card.append(title, detail, status);
     if (survey.attemptsRemaining > 0) {
       const link = document.createElement('a');
@@ -87,8 +92,14 @@ async function loadSurveys() {
 }
 
 async function loadCharts(role) {
-  if (!window.Chart) return;
   const { reports } = await App.api('/api/reports');
+  if (role === 'admin') {
+    renderAdminEvaluationReports(reports);
+    const { lecturers } = await App.api('/api/reports/lecturers');
+    renderAdminLecturers(lecturers);
+    return;
+  }
+  if (!window.Chart) return;
   const scores = new Map();
   const lecturers = new Map();
   const distribution = [0, 0, 0, 0, 0];
@@ -114,7 +125,7 @@ async function loadCharts(role) {
   }
   const entries = [...scores.entries()].slice(0, 12);
   if (!entries.length) {
-    document.getElementById('overview-chart').replaceWith(emptyChartMessage('Chưa có khảo sát đủ phản hồi để hiển thị.'));
+    document.getElementById('overview-chart').replaceWith(emptyChartMessage('Chưa có dữ liệu đánh giá để hiển thị.'));
     document.getElementById('rating-chart').replaceWith(emptyChartMessage('Chưa có dữ liệu.'));
     document.getElementById('lecturer-chart').replaceWith(emptyChartMessage('Chưa có dữ liệu.'));
     return;
@@ -141,6 +152,75 @@ async function loadCharts(role) {
   if (role === 'lecturer' && lecturerEntries.length === 1) {
     document.querySelector('#lecturer-chart').setAttribute('aria-label', `Điểm trung bình của ${lecturerEntries[0][0]}`);
   }
+}
+
+function renderAdminEvaluationReports(reports) {
+  const section = document.getElementById('admin-evaluation-section');
+  const summary = document.getElementById('admin-evaluation-summary');
+  const list = document.getElementById('admin-evaluation-list');
+  section.classList.remove('d-none');
+  list.replaceChildren();
+  summary.textContent = `${reports.length} kết quả khảo sát theo chuyên ngành. Hiển thị mọi số lượng phản hồi; danh tính sinh viên không được cung cấp.`;
+  if (!reports.length) {
+    const empty = document.createElement('article');
+    empty.className = 'panel text-secondary';
+    empty.textContent = 'Chưa có bài đánh giá nào được gửi.';
+    list.append(empty);
+    return;
+  }
+
+  reports.forEach((report) => {
+    const panel = document.createElement('article');
+    panel.className = 'panel d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3';
+    const description = document.createElement('div');
+    const title = document.createElement('h3');
+    title.className = 'h5 mb-2';
+    title.textContent = report.title;
+    const details = document.createElement('p');
+    details.className = 'small text-secondary mb-2';
+    details.textContent = [
+      `${report.courseCode} · ${report.course}`,
+      `Chuyên ngành sinh viên: ${report.studentDepartment}`,
+      report.lecturer,
+      report.academicYear,
+      report.semester,
+      formatDate(report.date)
+    ].filter(Boolean).join(' · ');
+    const count = document.createElement('p');
+    count.className = 'small fw-semibold mb-0';
+    count.textContent = `${report.responses} phản hồi`;
+    description.append(title, details, count);
+    const link = document.createElement('a');
+    link.className = 'btn btn-outline-primary flex-shrink-0';
+    link.href = `/main/reports.html?reportId=${encodeURIComponent(report.id)}`;
+    link.textContent = 'Xem chi tiết';
+    panel.append(description, link);
+    list.append(panel);
+  });
+}
+
+function renderAdminLecturers(lecturers) {
+  const list = document.getElementById('lecturer-selector-list');
+  list.replaceChildren();
+  if (!lecturers.length) {
+    const empty = document.createElement('p');
+    empty.className = 'text-secondary mb-0';
+    empty.textContent = 'Chưa có giảng viên.';
+    list.append(empty);
+    return;
+  }
+  lecturers.forEach((lecturer) => {
+    const link = document.createElement('a');
+    link.className = 'list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-3';
+    link.href = `/main/reports.html?lecturerId=${encodeURIComponent(lecturer.id)}`;
+    const name = document.createElement('span');
+    name.textContent = lecturer.full_name;
+    const department = document.createElement('span');
+    department.className = 'small text-secondary';
+    department.textContent = lecturer.department || '';
+    link.append(name, department);
+    list.append(link);
+  });
 }
 
 function emptyChartMessage(text) {

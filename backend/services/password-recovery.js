@@ -29,14 +29,14 @@ const recoveryIdentitySchema = z.object({
   purpose: z.enum(['recover', 'change'])
 }).superRefine((identity, context) => {
   if (identity.role === 'student') {
-    if (!/^\d{6,12}$/.test(identity.studentId)) {
+    if (!/^\d{1,20}$/.test(identity.studentId)) {
       context.addIssue({ code: z.ZodIssueCode.custom, path: ['studentId'], message: 'MSSV không hợp lệ.' });
     }
     if (!identity.classCode) {
       context.addIssue({ code: z.ZodIssueCode.custom, path: ['classCode'], message: 'Vui lòng nhập mã lớp.' });
     }
-    if (identity.email && identity.email !== `${identity.studentId}@st.tvu.edu.vn`) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ['email'], message: 'Email phải khớp với MSSV.' });
+    if (identity.email && !identity.email.endsWith('@st.tvu.edu.vn')) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['email'], message: 'Email sinh viên phải sử dụng miền @st.tvu.edu.vn.' });
     }
   } else {
     if (!identity.fullName) {
@@ -151,18 +151,28 @@ function createPasswordRecovery({
 
   async function findEligibleAccount(identity) {
     if (identity.role === 'student') {
-      const email = `${identity.studentId}@st.tvu.edu.vn`;
-      if (identity.email && identity.email !== email) return null;
-      const studentId = studentIdFromEmail(email);
-      if (!studentId || studentId !== identity.studentId) return null;
-      const student = await models.User.findOne({
-        email,
-        role: { $in: ['student', 'lecturer'] },
+      let student = await models.User.findOne({
+        institutional_code: identity.studentId,
+        role: 'student',
         is_active: true,
         phone_number: identity.phoneNumber,
         phone_verified: true
-      }).select('_id email phone_number role');
-      if (!student) return null;
+      }).select('_id email phone_number role institutional_code');
+      if (!student) {
+        const legacyEmail = `${identity.studentId}@st.tvu.edu.vn`;
+        const legacyCode = studentIdFromEmail(legacyEmail);
+        if (legacyCode === identity.studentId) {
+          student = await models.User.findOne({
+            email: legacyEmail,
+            institutional_code: null,
+            role: 'student',
+            is_active: true,
+            phone_number: identity.phoneNumber,
+            phone_verified: true
+          }).select('_id email phone_number role institutional_code');
+        }
+      }
+      if (!student || (identity.email && normalizeEmail(identity.email) !== student.email)) return null;
       const section = await models.ClassSection.findOne({ code: identity.classCode }).select('_id');
       if (!section) return null;
       const enrolled = await models.Enrollment.exists({
@@ -388,7 +398,7 @@ function createPasswordRecovery({
       _id: challenge.user_id,
       role: { $in: ['student', 'lecturer'] },
       is_active: true
-    }).select('full_name email role phone_number lecturer_id github_url').lean();
+    }).select('full_name email role phone_number lecturer_id github_url institutional_code').lean();
     if (!user) return null;
     const profile = {
       fullName: user.full_name,
@@ -398,7 +408,7 @@ function createPasswordRecovery({
       githubUrl: user.github_url || ''
     };
     if (user.role === 'student') {
-      profile.studentId = studentIdFromEmail(user.email);
+      profile.studentId = user.institutional_code || studentIdFromEmail(user.email) || '';
       const enrollments = await models.Enrollment.find({ student_id: user._id })
         .populate('class_id', 'code name').lean();
       profile.classes = enrollments.map((entry) => entry.class_id?.name || entry.class_id?.code)

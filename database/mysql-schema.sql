@@ -1,13 +1,13 @@
 CREATE TABLE IF NOT EXISTS schema_migrations (
   version VARCHAR(100) NOT NULL PRIMARY KEY,
   applied_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS account_id_sequence (
   id TINYINT UNSIGNED NOT NULL PRIMARY KEY,
   next_value INT UNSIGNED NOT NULL DEFAULT 0,
   CONSTRAINT chk_account_id_sequence CHECK (next_value <= 999999999)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO account_id_sequence (id, next_value) VALUES (1, 0);
 
@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS lecturers (
   email VARCHAR(255) NOT NULL UNIQUE,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS users (
   id CHAR(24) NOT NULL PRIMARY KEY,
@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(255) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
   role ENUM('admin', 'lecturer', 'student') NOT NULL,
+  institutional_code VARCHAR(20) NULL,
   lecturer_id CHAR(24) NULL UNIQUE,
   department VARCHAR(150) NOT NULL DEFAULT '',
   phone_number VARCHAR(16) NOT NULL DEFAULT '',
@@ -41,17 +42,21 @@ CREATE TABLE IF NOT EXISTS users (
   ),
   CONSTRAINT fk_users_lecturer FOREIGN KEY (lecturer_id) REFERENCES lecturers(id) ON DELETE RESTRICT,
   CONSTRAINT chk_users_phone_verified CHECK (phone_verified = FALSE OR phone_number <> ''),
+  UNIQUE KEY uq_users_role_institutional_code (role, institutional_code),
   INDEX idx_users_role_active (role, is_active)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS courses (
   id CHAR(24) NOT NULL PRIMARY KEY,
-  code VARCHAR(30) NOT NULL UNIQUE,
+  lecturer_id CHAR(24) NULL,
+  code VARCHAR(30) NOT NULL,
   title VARCHAR(150) NOT NULL,
   description VARCHAR(2000) NOT NULL DEFAULT '',
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  UNIQUE KEY uq_courses_code_lecturer (code, lecturer_id),
+  CONSTRAINT fk_courses_lecturer FOREIGN KEY (lecturer_id) REFERENCES lecturers(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS classes (
   id CHAR(24) NOT NULL PRIMARY KEY,
@@ -61,7 +66,7 @@ CREATE TABLE IF NOT EXISTS classes (
   semester VARCHAR(30) NOT NULL DEFAULT '',
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS teaching_assignments (
   id CHAR(24) NOT NULL PRIMARY KEY,
@@ -79,23 +84,26 @@ CREATE TABLE IF NOT EXISTS teaching_assignments (
   CONSTRAINT fk_assignments_lecturer FOREIGN KEY (lecturer_id) REFERENCES lecturers(id) ON DELETE RESTRICT,
   CONSTRAINT fk_assignments_course FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE RESTRICT,
   CONSTRAINT fk_assignments_class FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS survey_questions (
   id CHAR(24) NOT NULL PRIMARY KEY,
   text VARCHAR(1000) NOT NULL,
   category VARCHAR(100) NOT NULL,
+  department VARCHAR(150) NOT NULL DEFAULT '',
   question_type ENUM('likert', 'text') NOT NULL DEFAULT 'likert',
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   INDEX idx_survey_questions_category (category),
+  INDEX idx_survey_questions_department_active (department, is_active),
   INDEX idx_survey_questions_active (is_active)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS survey_periods (
   id CHAR(24) NOT NULL PRIMARY KEY,
   assignment_id CHAR(24) NOT NULL,
+  continuous_assignment_id CHAR(24) NULL,
   title VARCHAR(200) NOT NULL,
   description VARCHAR(2000) NOT NULL DEFAULT '',
   starts_at DATETIME(3) NOT NULL,
@@ -105,9 +113,10 @@ CREATE TABLE IF NOT EXISTS survey_periods (
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   INDEX idx_surveys_status_dates (status, starts_at, ends_at),
+  UNIQUE KEY uq_surveys_continuous_assignment (continuous_assignment_id),
   CONSTRAINT fk_surveys_assignment FOREIGN KEY (assignment_id) REFERENCES teaching_assignments(id) ON DELETE RESTRICT,
   CONSTRAINT chk_surveys_dates CHECK (starts_at < ends_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS lecturer_questions (
   id CHAR(24) NOT NULL PRIMARY KEY,
@@ -126,7 +135,7 @@ CREATE TABLE IF NOT EXISTS lecturer_questions (
   CONSTRAINT fk_lq_lecturer FOREIGN KEY (lecturer_id) REFERENCES lecturers(id) ON DELETE RESTRICT,
   CONSTRAINT fk_lq_assignment FOREIGN KEY (assignment_id) REFERENCES teaching_assignments(id) ON DELETE RESTRICT,
   CONSTRAINT fk_lq_survey FOREIGN KEY (survey_id) REFERENCES survey_periods(id) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS enrollments (
   id CHAR(24) NOT NULL PRIMARY KEY,
@@ -135,10 +144,10 @@ CREATE TABLE IF NOT EXISTS enrollments (
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   UNIQUE KEY uq_enrollment (class_id, student_id),
-  INDEX idx_enrollment_student (student_id),
+  UNIQUE KEY uq_enrollment_student (student_id),
   CONSTRAINT fk_enrollment_class FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE RESTRICT,
   CONSTRAINT fk_enrollment_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS submission_eligibility (
   id CHAR(24) NOT NULL PRIMARY KEY,
@@ -155,7 +164,7 @@ CREATE TABLE IF NOT EXISTS submission_eligibility (
   CONSTRAINT fk_eligibility_survey FOREIGN KEY (survey_id) REFERENCES survey_periods(id) ON DELETE RESTRICT,
   CONSTRAINT fk_eligibility_assignment FOREIGN KEY (assignment_id) REFERENCES teaching_assignments(id) ON DELETE RESTRICT,
   CONSTRAINT fk_eligibility_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS evaluations (
   id CHAR(24) NOT NULL PRIMARY KEY,
@@ -163,6 +172,7 @@ CREATE TABLE IF NOT EXISTS evaluations (
   assignment_id CHAR(24) NOT NULL,
   lecturer_id CHAR(24) NOT NULL,
   course_id CHAR(24) NOT NULL,
+  department VARCHAR(150) NOT NULL DEFAULT '',
   feedback VARCHAR(2000) NOT NULL DEFAULT '',
   answers JSON NOT NULL,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -170,11 +180,12 @@ CREATE TABLE IF NOT EXISTS evaluations (
   INDEX idx_evaluations_survey_created (survey_id, created_at),
   INDEX idx_evaluations_lecturer_created (lecturer_id, created_at),
   INDEX idx_evaluations_course_created (course_id, created_at),
+  INDEX idx_evaluations_course_department_created (course_id, department, created_at),
   CONSTRAINT fk_evaluations_survey FOREIGN KEY (survey_id) REFERENCES survey_periods(id) ON DELETE RESTRICT,
   CONSTRAINT fk_evaluations_assignment FOREIGN KEY (assignment_id) REFERENCES teaching_assignments(id) ON DELETE RESTRICT,
   CONSTRAINT fk_evaluations_lecturer FOREIGN KEY (lecturer_id) REFERENCES lecturers(id) ON DELETE RESTRICT,
   CONSTRAINT fk_evaluations_course FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS submission_records (
   id CHAR(24) NOT NULL PRIMARY KEY,
@@ -194,7 +205,7 @@ CREATE TABLE IF NOT EXISTS submission_records (
   CONSTRAINT fk_records_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE RESTRICT,
   CONSTRAINT fk_records_evaluation FOREIGN KEY (evaluation_id) REFERENCES evaluations(id) ON DELETE RESTRICT,
   CONSTRAINT chk_submission_attempts CHECK (attempts BETWEEN 1 AND 10)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS evaluation_policies (
   id CHAR(24) NOT NULL PRIMARY KEY,
@@ -207,7 +218,7 @@ CREATE TABLE IF NOT EXISTS evaluation_policies (
   updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
   CONSTRAINT chk_policy_submissions CHECK (max_submissions BETWEEN 1 AND 10),
   CONSTRAINT chk_policy_responses CHECK (min_report_responses BETWEEN 1 AND 1000)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS password_recovery_challenges (
   id CHAR(24) NOT NULL PRIMARY KEY,
@@ -234,7 +245,7 @@ CREATE TABLE IF NOT EXISTS password_recovery_challenges (
   INDEX idx_recovery_reset_expiry (reset_expires_at),
   CONSTRAINT fk_recovery_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT chk_recovery_otp_attempts CHECK (otp_attempts <= 5)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS password_recovery_limits (
   id CHAR(24) NOT NULL PRIMARY KEY,
@@ -242,4 +253,4 @@ CREATE TABLE IF NOT EXISTS password_recovery_limits (
   count INT UNSIGNED NOT NULL,
   expires_at DATETIME(3) NOT NULL,
   INDEX idx_recovery_limits_expiry (expires_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -74,9 +74,6 @@ document.addEventListener('DOMContentLoaded', () => {
     setDisabled(passwordFields, true);
     document.getElementById('request-otp').textContent = 'Gửi mã xác minh';
     document.getElementById('mode-title').textContent = nextPurpose === 'recover' ? 'Khôi phục tài khoản' : 'Đổi mật khẩu';
-    document.getElementById('mode-description').textContent = nextPurpose === 'recover'
-      ? 'Xác minh hồ sơ và điện thoại đã đăng ký để xem lại email, thông tin cơ bản hoặc đặt mật khẩu mới.'
-      : 'Xác minh số điện thoại đã đăng ký bằng OTP trước khi đổi mật khẩu.';
     updateIdentityFields();
     modes.classList.add('d-none');
     panel.classList.remove('d-none');

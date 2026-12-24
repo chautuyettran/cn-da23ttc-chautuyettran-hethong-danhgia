@@ -118,6 +118,13 @@ test('MySQL-backed student profiles enforce ownership and persist validated avat
       semester: 'Kiểm thử'
     });
     createdClasses.push(section._id);
+    const otherSection = await models.ClassSection.create({
+      code: `MOVE-${marker}`.slice(0, 30),
+      name: `Lớp chuyển kiểm thử ${marker}`,
+      academic_year: '2026-2027',
+      semester: 'Kiểm thử'
+    });
+    createdClasses.push(otherSection._id);
     const enrollment = await models.Enrollment.create({
       class_id: section._id,
       student_id: firstStudent._id
@@ -161,13 +168,22 @@ test('MySQL-backed student profiles enforce ownership and persist validated avat
     assert.equal((await request('/api/student/profile')).response.status, 401);
     assert.equal((await request('/api/student/profile', { cookie: adminCookie })).response.status, 403);
     assert.equal((await request('/api/student/profile', { cookie: lecturerCookie })).response.status, 403);
+    assert.equal((await request('/api/student/profile/classes')).response.status, 401);
+    assert.equal((await request('/api/student/profile/classes', { cookie: adminCookie })).response.status, 403);
 
+    const availableClasses = await request('/api/student/profile/classes', { cookie: firstCookie });
+    assert.equal(availableClasses.response.status, 200);
+    assert.deepEqual(
+      availableClasses.data.classes.map(({ id }) => id).sort(),
+      [String(section._id), String(otherSection._id)].sort()
+    );
     const initial = await request('/api/student/profile', { cookie: firstCookie });
     assert.equal(initial.response.status, 200, JSON.stringify(initial.data));
     assert.deepEqual(initial.data.profile, {
       fullName: 'Sinh viên kiểm thử hồ sơ',
       classNames: [`Lớp kiểm thử ${marker}`],
       classCodes: [`PROF-${marker}`.slice(0, 30)],
+      classId: String(section._id),
       studentId: firstEmail.split('@')[0],
       email: firstEmail,
       phoneNumber: '+84901234567',
@@ -191,7 +207,8 @@ test('MySQL-backed student profiles enforce ownership and persist validated avat
     const updateBody = {
       full_name: 'Tên sinh viên đã cập nhật',
       phone_number: '+84987654321',
-      github_url: 'https://github.com/student-profile'
+      github_url: 'https://github.com/student-profile',
+      class_id: String(otherSection._id)
     };
     const updated = await request('/api/student/profile', {
       cookie: firstCookie, method: 'PATCH', body: updateBody
@@ -200,6 +217,11 @@ test('MySQL-backed student profiles enforce ownership and persist validated avat
     assert.equal(updated.data.profile.fullName, updateBody.full_name);
     assert.equal(updated.data.profile.phoneNumber, updateBody.phone_number);
     assert.equal(updated.data.profile.githubUrl, updateBody.github_url);
+    assert.equal(updated.data.profile.classId, String(otherSection._id));
+    assert.deepEqual(updated.data.profile.classNames, [`Lớp chuyển kiểm thử ${marker}`]);
+    const movedEnrollments = await models.Enrollment.find({ student_id: firstStudent._id }).lean();
+    assert.equal(movedEnrollments.length, 1, 'a student may only be enrolled in one class');
+    assert.equal(String(movedEnrollments[0].class_id), String(otherSection._id));
     const savedStudent = await models.User.findById(firstStudent._id).lean();
     assert.equal(savedStudent.phone_verified, false, 'changing the phone must clear the old verification');
 
@@ -209,6 +231,7 @@ test('MySQL-backed student profiles enforce ownership and persist validated avat
       { ...updateBody, github_url: 'https://github.com/user/repository' },
       { ...updateBody, github_url: 'https://github.com/user--name' },
       { ...updateBody, github_url: 'https://evil.example/student-profile' },
+      { ...updateBody, class_id: 'not-a-class-id' },
       { ...updateBody, role: 'admin' },
       { ...updateBody, email: secondEmail },
       { ...updateBody, is_active: false },

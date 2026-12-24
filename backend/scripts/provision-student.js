@@ -9,7 +9,7 @@ const { provisionStudentAccount } = require('../services/student-provisioning');
 async function main() {
   const email = normalizeEmail(process.argv[2]);
   if (!studentIdFromEmail(email)) {
-    throw new Error('Cách dùng: npm run provision-student -- <MSSV>@st.tvu.edu.vn (MSSV gồm 6–12 chữ số).');
+    throw new Error('Cách dùng: npm run provision-student -- <MSSV>@st.tvu.edu.vn (MSSV gồm 6–20 chữ số).');
   }
   await migrate();
   await connectDatabase();

@@ -11,9 +11,10 @@
 <body>
   <nav class="navbar navbar-expand-lg navbar-dark app-nav">
     <div class="container">
-      <a class="navbar-brand fw-semibold d-flex align-items-center gap-2" href="/">
-        <img class="brand-logo" src="/assets/images/tvu-logo.webp" alt="Logo Trường Đại học Trà Vinh">
-        <span>Đánh giá giảng dạy</span>
+      <a class="navbar-brand university-brand" href="/" aria-label="Đại học Trà Vinh">
+        <img class="university-seal" src="/assets/images/tvu-logo.webp" alt="">
+        <span class="university-divider" aria-hidden="true"></span>
+        <span class="university-name"><strong>ĐẠI HỌC TRÀ VINH</strong><span>TRA VINH UNIVERSITY</span></span>
       </a>
       <div class="d-flex align-items-center gap-3">
         <span class="text-white-50 small" id="user-greeting"></span>
@@ -38,17 +39,22 @@
       <div class="col-6 col-lg"><article class="stat-card"><span>Sinh viên</span><strong id="stat-students">—</strong></article></div>
       <div class="col-6 col-lg"><article class="stat-card"><span>Khảo sát đang mở</span><strong id="stat-surveys">—</strong></article></div>
       <div class="col-6 col-lg"><article class="stat-card"><span>Lượt phản hồi</span><strong id="stat-responses">—</strong></article></div>
-      <div class="col-6 col-lg"><article class="stat-card"><span>Điểm trung bình</span><strong id="stat-average">—</strong></article></div>
+      <div id="stat-average-column" class="col-6 col-lg"><article class="stat-card"><span>Điểm trung bình</span><strong id="stat-average">—</strong></article></div>
     </section>
     <section id="student-section" class="d-none">
       <div class="section-heading"><div><h2 class="h4">Khảo sát dành cho bạn</h2><p class="text-secondary">Số lần gửi theo chính sách đánh giá. Câu trả lời được lưu ẩn danh.</p></div></div>
       <div id="survey-list" class="row g-3"></div>
     </section>
     <section id="charts-section" class="row g-4">
-      <div class="col-lg-8"><article class="panel h-100"><div class="section-heading"><div><h2 class="h5">Điểm trung bình theo tiêu chí</h2><p class="text-secondary small mb-0">Dữ liệu khảo sát thực tế, chỉ hiển thị khi đạt ngưỡng bảo vệ riêng tư.</p></div></div><div class="chart-wrap"><canvas id="overview-chart" aria-label="Biểu đồ điểm trung bình theo tiêu chí"></canvas></div></article></div>
-      <div class="col-lg-4"><article class="panel h-100"><h2 class="h5">Phân bố mức đánh giá</h2><div class="chart-wrap"><canvas id="rating-chart" aria-label="Biểu đồ phân bố điểm từ 1 đến 5"></canvas></div></article></div>
-      <div class="col-lg-8"><article class="panel h-100"><h2 class="h5">Điểm trung bình theo giảng viên</h2><div class="chart-wrap"><canvas id="lecturer-chart" aria-label="Biểu đồ điểm trung bình giảng viên"></canvas></div></article></div>
+      <div id="overview-average-column" class="col-lg-8"><article class="panel h-100"><div class="section-heading"><div><h2 class="h5">Điểm trung bình theo tiêu chí</h2><p class="text-secondary small mb-0">Dữ liệu được tổng hợp từ các lượt đánh giá đã gửi.</p></div></div><div class="chart-wrap"><canvas id="overview-chart" aria-label="Biểu đồ điểm trung bình theo tiêu chí"></canvas></div></article></div>
+      <div id="rating-distribution-column" class="col-lg-4"><article class="panel h-100"><h2 class="h5">Phân bố mức đánh giá</h2><div class="chart-wrap"><canvas id="rating-chart" aria-label="Biểu đồ phân bố điểm từ 1 đến 5"></canvas></div></article></div>
+      <div class="col-lg-8"><article class="panel h-100"><h2 class="h5">Chọn giảng viên để xem điểm trung bình</h2><p class="small text-secondary">Điểm chỉ hiển thị trong báo cáo của giảng viên được chọn.</p><div id="lecturer-selector-list" class="list-group"></div></article></div>
       <div class="col-lg-4"><article class="panel h-100"><h2 class="h5">Báo cáo và lọc</h2><p class="text-secondary">Xem hồ sơ giảng dạy, học kỳ và kết quả chi tiết.</p><a class="btn btn-outline-primary" href="/main/reports.html">Mở báo cáo chi tiết</a></article></div>
+    </section>
+    <section id="admin-evaluation-section" class="mb-4 d-none">
+      <div class="section-heading"><div><h2 class="h4">Chi tiết các bài đánh giá</h2><p class="text-secondary">Quản trị viên xem toàn bộ kết quả và phản hồi. Danh tính sinh viên vẫn được ẩn.</p></div></div>
+      <p id="admin-evaluation-summary" class="small text-secondary"></p>
+      <div id="admin-evaluation-list" class="d-grid gap-3"></div>
     </section>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>

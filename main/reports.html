@@ -8,11 +8,11 @@
   <link href="/css/styles.css" rel="stylesheet">
 </head>
 <body>
-  <nav class="navbar navbar-dark app-nav"><div class="container"><a class="navbar-brand d-flex align-items-center gap-2" href="/"><img class="brand-logo" src="../assets/images/tvu-logo.webp" alt="Logo Trường Đại học Trà Vinh"><span>Đánh giá giảng dạy</span></a><div class="d-flex gap-2"><button class="btn btn-outline-light btn-sm" id="print-report">In / Xuất PDF</button><a href="/" class="btn btn-light btn-sm">Bảng điều khiển</a></div></div></nav>
+  <nav class="navbar navbar-dark app-nav"><div class="container"><a class="navbar-brand university-brand" href="/" aria-label="Đại học Trà Vinh"><img class="university-seal" src="../assets/images/tvu-logo.webp" alt=""><span class="university-divider" aria-hidden="true"></span><span class="university-name"><strong>ĐẠI HỌC TRÀ VINH</strong><span>TRA VINH UNIVERSITY</span></span></a><div class="d-flex gap-2"><button class="btn btn-outline-light btn-sm" id="print-report">In / Xuất PDF</button><a href="/" id="report-back" class="btn btn-light btn-sm">Quay lại</a></div></div></nav>
   <main class="container py-4 py-lg-5">
-    <header class="report-heading mb-4"><img class="report-logo" src="../assets/images/tvu-logo.webp" alt="Logo Trường Đại học Trà Vinh"><div><p class="eyebrow mb-1">TRƯỜNG ĐẠI HỌC TRÀ VINH · PHÂN TÍCH KẾT QUẢ</p><h1 class="h2 mb-0">Báo cáo đánh giá</h1></div></header>
+    <header class="report-heading mb-4"><div class="university-brand"><img class="university-seal" src="../assets/images/tvu-logo.webp" alt=""><span class="university-divider" aria-hidden="true"></span><span class="university-name"><strong>ĐẠI HỌC TRÀ VINH</strong><span>TRA VINH UNIVERSITY</span></span></div><div><p class="eyebrow mb-1">PHÂN TÍCH KẾT QUẢ</p><h1 class="h2 mb-0" id="report-title">Báo cáo đánh giá</h1></div></header>
     <div id="alert-area" aria-live="polite"></div>
-    <article class="panel mb-4"><form id="report-filter" class="row g-3 align-items-end">
+    <article id="report-filter-panel" class="panel mb-4"><form id="report-filter" class="row g-3 align-items-end">
       <div class="col-sm-6 col-lg-3 d-none" id="lecturer-filter-wrap"><label class="form-label" for="lecturer-filter">Giảng viên</label><select id="lecturer-filter" class="form-select"><option value="">Tất cả giảng viên</option></select></div>
       <div class="col-sm-6 col-lg-3"><label class="form-label" for="course-filter">Học phần</label><select id="course-filter" class="form-select"><option value="">Tất cả học phần</option></select></div>
       <div class="col-sm-6 col-lg-2"><label class="form-label" for="from-filter">Từ ngày</label><input id="from-filter" type="date" class="form-control"></div>
@@ -22,6 +22,15 @@
       <div class="col-lg-2"><button class="btn btn-primary w-100" type="submit">Lọc báo cáo</button></div>
       <div class="col-lg-2"><button class="btn btn-outline-primary w-100" id="export-csv" type="button">Tải CSV</button></div>
     </form></article>
+    <article id="course-average-panel" class="panel mb-4">
+      <h2 class="h5">Điểm trung bình theo học phần, giảng viên và chuyên ngành</h2>
+      <p id="course-average-summary" class="text-secondary small mb-3"></p>
+      <div id="course-average-chart-wrap" class="chart-container mb-3"></div>
+      <div class="table-responsive"><table class="table align-middle mb-0">
+        <thead><tr><th>Học phần</th><th>Giảng viên giảng dạy</th><th>Chuyên ngành sinh viên</th><th>Phản hồi</th><th>Điểm trung bình</th><th>Phiếu ẩn danh</th></tr></thead>
+        <tbody id="course-average-body"></tbody>
+      </table></div>
+    </article>
     <div id="report-summary" class="text-secondary mb-3"></div>
     <div id="report-list" class="d-grid gap-4"></div>
   </main>

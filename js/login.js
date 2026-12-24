@@ -1,5 +1,16 @@
 document.addEventListener('DOMContentLoaded', async () => {
   const form = document.getElementById('login-form');
+  const passwordInput = form.elements.password;
+  const passwordToggle = document.getElementById('toggle-login-password');
+  passwordToggle.addEventListener('click', () => {
+    const showPassword = passwordInput.type === 'password';
+    passwordInput.type = showPassword ? 'text' : 'password';
+    passwordToggle.querySelector('.password-visible-icon').classList.toggle('d-none', showPassword);
+    passwordToggle.querySelector('.password-hidden-icon').classList.toggle('d-none', !showPassword);
+    passwordToggle.setAttribute('aria-label', `${showPassword ? 'Ẩn' : 'Hiện'} mật khẩu`);
+    passwordToggle.title = `${showPassword ? 'Ẩn' : 'Hiện'} mật khẩu`;
+  });
+
   try {
     const response = await fetch('/api/auth/me', { credentials: 'same-origin' });
     if (response.ok) {

@@ -1,6 +1,15 @@
 const reportCharts = [];
+const reportId = new URLSearchParams(window.location.search).get('reportId');
+let reportUserRole = null;
 document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('print-report').addEventListener('click', () => window.print());
+  if (reportId) {
+    document.title = 'Chi tiết đánh giá';
+    document.getElementById('report-title').textContent = 'Chi tiết bài đánh giá';
+    document.getElementById('report-filter-panel').classList.add('d-none');
+    document.getElementById('course-average-panel').classList.add('d-none');
+    document.getElementById('report-summary').classList.add('d-none');
+  }
   document.getElementById('report-filter').addEventListener('submit', (event) => {
     event.preventDefault();
     loadReports();
@@ -9,6 +18,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   try {
     const user = await App.currentUser();
     if (!user) return;
+    reportUserRole = user.role;
     if (!['admin', 'lecturer'].includes(user.role)) {
       window.location.href = '/';
       return;
@@ -23,6 +33,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         option.textContent = `${lecturer.full_name} · ${lecturer.department}`;
         select.append(option);
       });
+      const requestedLecturerId = new URLSearchParams(window.location.search).get('lecturerId');
+      if (requestedLecturerId && [...select.options].some((option) => option.value === requestedLecturerId)) {
+        select.value = requestedLecturerId;
+      }
     }
     const { courses } = await App.api('/api/reports/courses');
     const courseSelect = document.getElementById('course-filter');
@@ -51,9 +65,19 @@ async function loadReports() {
     semester: document.getElementById('semester-filter').value.trim()
   };
   Object.entries(values).forEach(([key, value]) => { if (value) params.set(key, value); });
+  if (reportId) params.set('reportId', reportId);
   try {
-    const { reports, minimumResponses } = await App.api(`/api/reports?${params.toString()}`);
-    renderReports(reports, minimumResponses);
+    if (reportUserRole === 'admin' && !values.lecturerId && !reportId) {
+      document.getElementById('course-average-panel').classList.add('d-none');
+      document.getElementById('report-summary').classList.remove('d-none');
+      document.getElementById('report-summary').textContent = 'Chọn giảng viên để xem điểm trung bình và các báo cáo của giảng viên đó.';
+      document.getElementById('report-list').replaceChildren();
+      return;
+    }
+    if (!reportId) document.getElementById('course-average-panel').classList.remove('d-none');
+    const { reports, courseAverages } = await App.api(`/api/reports?${params.toString()}`);
+    renderReports(reports);
+    renderCourseAverages(courseAverages || []);
   } catch (error) {
     App.showAlert(error.message);
   } finally {
@@ -96,12 +120,12 @@ async function exportCsv() {
   }
 }
 
-function renderReports(reports, minimumResponses) {
+function renderReports(reports) {
   reportCharts.splice(0).forEach((chart) => chart.destroy());
   const list = document.getElementById('report-list');
   const summary = document.getElementById('report-summary');
   list.replaceChildren();
-  summary.textContent = `${reports.length} khảo sát · Các kết quả chỉ hiển thị khi có ít nhất ${minimumResponses} phản hồi để bảo vệ quyền riêng tư.`;
+  summary.textContent = `${reports.length} kết quả khảo sát theo chuyên ngành. Nội dung hiển thị tùy theo quyền tài khoản.`;
   if (!reports.length) {
     const empty = document.createElement('article');
     empty.className = 'panel text-secondary';
@@ -117,7 +141,7 @@ function renderReports(reports, minimumResponses) {
     title.textContent = report.title;
     const details = document.createElement('p');
     details.className = 'text-secondary';
-    details.textContent = `${report.courseCode} · ${report.course} · ${report.class} · ${report.lecturer} · ${report.department} · ${report.academicYear} · ${report.semester} · ${formatDate(report.date)}`;
+    details.textContent = `${report.courseCode} · ${report.course} · ${report.class} · ${report.lecturer} · Khoa giảng viên: ${report.department} · Chuyên ngành sinh viên: ${report.studentDepartment} · ${report.academicYear} · ${report.semester} · ${formatDate(report.date)}`;
     const count = document.createElement('p');
     count.className = 'small fw-semibold';
     count.textContent = report.suppressed ? 'Số lượng phản hồi chưa đạt ngưỡng hiển thị.' : `${report.responses} phản hồi`;
@@ -216,6 +240,92 @@ function renderReports(reports, minimumResponses) {
     }
     list.append(panel);
   });
+}
+
+function renderCourseAverages(rows) {
+  const summary = document.getElementById('course-average-summary');
+  const chartWrap = document.getElementById('course-average-chart-wrap');
+  const body = document.getElementById('course-average-body');
+  const ratedRows = rows.filter((row) => row.average !== null);
+  summary.textContent = 'Mỗi lượt đánh giá được tính trung bình từ các câu hỏi thang điểm 1–5, sau đó tổng hợp riêng theo học phần, giảng viên và chuyên ngành. Câu trả lời bằng văn bản không tính điểm.';
+  chartWrap.replaceChildren();
+  body.replaceChildren();
+
+  if (ratedRows.length) {
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-label', 'Điểm trung bình theo học phần và chuyên ngành sinh viên');
+    chartWrap.append(canvas);
+    reportCharts.push(new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: ratedRows.map((row) => `${row.courseCode} · ${row.lecturer} · ${row.studentDepartment}`),
+        datasets: [{
+          label: 'Điểm trung bình (1–5)',
+          data: ratedRows.map((row) => row.average),
+          backgroundColor: '#3c8bc4',
+          borderRadius: 5
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: { y: { min: 0, max: 5, ticks: { stepSize: 1 } } },
+        plugins: { legend: { display: false } }
+      }
+    }));
+  } else {
+    const empty = document.createElement('p');
+    empty.className = 'text-secondary text-center py-4 mb-0';
+    empty.textContent = rows.length
+      ? 'Có phản hồi nhưng chưa có câu trả lời thang điểm 1–5 để tính trung bình.'
+      : 'Chưa có dữ liệu đánh giá phù hợp.';
+    chartWrap.append(empty);
+  }
+
+  rows.forEach((row) => {
+    const tr = document.createElement('tr');
+    const values = [
+      `${row.courseCode} · ${row.course}`,
+      row.lecturer,
+      row.studentDepartment,
+      row.responses,
+      row.average === null ? '—' : Number(row.average).toFixed(2)
+    ];
+    values.forEach((value) => {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      tr.append(cell);
+    });
+    const responsesCell = document.createElement('td');
+    if (row.anonymousResponses.length) {
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = `Xem ${row.anonymousResponses.length} phiếu`;
+      const list = document.createElement('ul');
+      list.className = 'list-group list-group-flush mt-2';
+      row.anonymousResponses.forEach((response) => {
+        const item = document.createElement('li');
+        item.className = 'list-group-item px-0';
+        item.textContent = `${response.label} · ${Number(response.average).toFixed(2)} / 5`;
+        list.append(item);
+      });
+      details.append(summary, list);
+      responsesCell.append(details);
+    } else {
+      responsesCell.textContent = 'Chưa có điểm thang 1–5';
+    }
+    tr.append(responsesCell);
+    body.append(tr);
+  });
+  if (!rows.length) {
+    const tr = document.createElement('tr');
+    const cell = document.createElement('td');
+    cell.colSpan = 6;
+    cell.className = 'text-secondary text-center';
+    cell.textContent = 'Chưa có dữ liệu đánh giá phù hợp.';
+    tr.append(cell);
+    body.append(tr);
+  }
 }
 
 function formatDate(value) {

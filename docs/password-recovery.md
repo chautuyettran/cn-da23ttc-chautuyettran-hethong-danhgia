@@ -1,59 +1,80 @@
 # Khôi phục tài khoản sinh viên và giảng viên
 
+Tính năng khôi phục mật khẩu xác minh người dùng bằng CAPTCHA và mã OTP gửi
+qua SMS. Tài khoản quản trị không sử dụng luồng khôi phục này.
+
 ## Cấu hình gửi OTP qua SMS
 
-Ứng dụng hỗ trợ Twilio. Đặt các biến sau trong tệp `.env` ở thư mục gốc:
+Ứng dụng hỗ trợ Twilio. Khi chạy cục bộ với XAMPP, bật dịch vụ MySQL trong
+XAMPP, sau đó thêm các biến sau vào `.env.mysql` ở thư mục gốc dự án:
 
 ```dotenv
 SMS_PROVIDER=twilio
 TWILIO_ACCOUNT_SID=<Twilio Account SID>
 TWILIO_AUTH_TOKEN=<Twilio Auth Token>
-TWILIO_FROM_NUMBER=<số gửi SMS đã được Twilio cấp, định dạng E.164>
+TWILIO_FROM_NUMBER=<số gửi SMS do Twilio cấp, định dạng E.164>
 ```
 
-Compose chuyển các biến này vào container `app`. Sau khi cập nhật `.env`, áp
-dụng cấu hình bằng lệnh `docker compose --env-file .env up --build -d app`.
-Không commit `.env` hoặc chia sẻ thông tin xác thực. Khi chưa cấu hình đủ bốn
-giá trị, API trả về thông báo dịch vụ SMS chưa sẵn sàng; không có OTP thử nghiệm
-nào được in ra log.
+`.env.mysql` đã được Git bỏ qua. Không commit file này hoặc chia sẻ thông tin
+xác thực Twilio. Sau khi cập nhật cấu hình, khởi động lại máy chủ Node.js:
 
-Tin nhắn chỉ được gửi sau khi Twilio xác nhận yêu cầu. Lỗi gửi được ghi log
-không kèm nội dung tin nhắn, OTP, thông tin xác thực hoặc token.
+```powershell
+npm start
+```
 
-## Hồ sơ sinh viên và giảng viên
+Ứng dụng chạy tại `http://localhost:3000`; không cần dùng Apache để phục vụ
+trang web. Khi thiếu một trong các giá trị cấu hình, tính năng báo dịch vụ SMS
+chưa sẵn sàng và không in OTP thử nghiệm vào log. Tin nhắn chỉ được xem là gửi
+thành công khi Twilio xác nhận. Lỗi gửi được ghi log mà không kèm nội dung tin
+nhắn, OTP, thông tin xác thực hoặc token.
 
-Tài khoản phải đang hoạt động và có số điện thoại E.164 (`+...`) đã được xác
-minh. Sinh viên xác minh bằng MSSV và mã lớp đang ghi danh; giảng viên xác minh
-bằng họ tên và khoa/bộ môn trong hồ sơ. Email là tùy chọn để hỗ trợ trường hợp
-người dùng quên email đăng nhập. Sau khi xác minh OTP, người dùng có thể xem
-email và một số thông tin hồ sơ đã lưu hoặc tiếp tục đặt lại mật khẩu. Mật khẩu
-mới của sinh viên/giảng viên dài từ 8 đến 20 ký tự. Mật khẩu admin dùng quy
-trình riêng và không được khôi phục qua luồng này.
+## Điều kiện xác minh
 
-Bảng MySQL `users` lưu số điện thoại và trạng thái xác minh. Hồ sơ không có số
-điện thoại hoặc chưa được xác minh không thể dùng để khôi phục. Quản trị viên
-đăng ký số điện thoại và chỉ đánh dấu xác minh sau khi kiểm tra theo quy trình
-được đơn vị phê duyệt, trong mục quản lý tài khoản. Sinh viên/giảng viên tự
-thêm hoặc thay đổi số điện thoại tại trang hồ sơ của mình; admin chỉ xem và
-quản lý trạng thái xác minh, không nhập hoặc thay số thay người dùng.
+- Tài khoản sinh viên hoặc giảng viên phải đang hoạt động.
+- Tài khoản phải có số điện thoại quốc tế hợp lệ (định dạng E.164, bắt đầu
+  bằng `+`) và số điện thoại đó đã được xác minh.
+- Sinh viên xác minh bằng mã số sinh viên và mã lớp đang ghi danh.
+- Giảng viên xác minh bằng họ tên và khoa/bộ môn trong hồ sơ. Email có thể
+  được cung cấp để hỗ trợ trường hợp quên email đăng nhập.
+- Sau khi xác minh OTP, người dùng có thể xem email và một số thông tin hồ sơ
+  đã lưu hoặc tiếp tục đặt lại mật khẩu.
+- Mật khẩu mới của sinh viên/giảng viên dài từ 8 đến 20 ký tự. Mật khẩu quản
+  trị viên được xử lý riêng.
 
-## Bảo vệ và kiểm thử
+Số điện thoại và trạng thái xác minh được lưu trong bảng MySQL `users`. Người
+dùng có thể tự thêm hoặc đổi số điện thoại ở trang hồ sơ; khi số điện thoại
+thay đổi, trạng thái xác minh được đặt lại. Quản trị viên chỉ đánh dấu số điện
+thoại đã xác minh sau khi kiểm tra theo quy trình được đơn vị phê duyệt; không
+nhập hoặc đổi số thay người dùng.
 
-CAPTCHA, OTP, quyền đặt lại mật khẩu và giới hạn theo tài khoản/số điện thoại/IP
-được lưu trong MySQL; các giá trị bí mật chỉ được lưu dưới dạng HMAC. CAPTCHA
-và OTP hết hạn sau 5 phút, OTP bị giới hạn số lần thử và quyền đặt lại hết hạn
-sau 10 phút. Sau khi đổi mật khẩu, các phiên đăng nhập hiện có bị thu hồi.
+## Bảo vệ tài khoản
 
-Chạy bộ kiểm thử nhanh và bộ kiểm thử MySQL tích hợp trên cơ sở dữ liệu thử
-nghiệm chuyên dụng có tên kết thúc bằng `_test`:
+- CAPTCHA và OTP hết hạn sau 5 phút; OTP bị giới hạn số lần thử và thời gian
+  gửi lại.
+- Mã CAPTCHA, OTP và thông tin định danh nhạy cảm trong các thử thách được
+  lưu dưới dạng HMAC, không lưu mã OTP dạng rõ.
+- Quyền đặt lại mật khẩu hết hạn sau 10 phút.
+- Sau khi đổi mật khẩu, các phiên đăng nhập hiện có bị thu hồi.
+
+## Kiểm thử với XAMPP
+
+Chạy unit test:
 
 ```powershell
 npm test
-docker compose --env-file .env --env-file .env.mysql run --rm `
-  -e MYSQL_DATABASE=teaching_quality_test `
-  -e MYSQL_INTEGRATION_TESTS=true app npm run test:integration
 ```
 
-Kiểm thử tích hợp dùng SMS provider giả, không gửi tin nhắn thật. Gửi SMS thật
-chỉ có thể được xác nhận sau khi cấu hình thông tin Twilio hợp lệ và kiểm tra
-trên một tài khoản/số điện thoại thử nghiệm được cho phép.
+Kiểm thử tích hợp cần một cơ sở dữ liệu MySQL thử nghiệm riêng có tên kết thúc
+bằng `_test`; không dùng cơ sở dữ liệu chứa dữ liệu thật. Tài khoản MySQL cấu
+hình trong `.env.mysql` cần quyền trên cơ sở dữ liệu thử nghiệm đó. Sau khi
+tạo cơ sở dữ liệu, chạy:
+
+```powershell
+$env:MYSQL_DATABASE = 'teaching_quality_test'
+$env:MYSQL_INTEGRATION_TESTS = 'true'
+npm run test:integration
+```
+
+Các kiểm thử tích hợp dùng SMS provider giả, không gửi tin nhắn thật. Việc
+kiểm thử gửi SMS thật cần cấu hình Twilio hợp lệ và dùng tài khoản/số điện
+thoại thử nghiệm được cho phép.

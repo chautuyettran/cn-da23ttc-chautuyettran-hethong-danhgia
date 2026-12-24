@@ -100,7 +100,7 @@ async function start() {
 
 if (require.main === module) {
   start().catch((error) => {
-    console.error('Không thể khởi động ứng dụng:', error.name);
+    console.error('Không thể khởi động ứng dụng:', error.message || error.code || error.name);
     process.exitCode = 1;
   });
 }

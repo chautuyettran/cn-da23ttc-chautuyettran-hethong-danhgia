@@ -31,8 +31,9 @@ test('MySQL-backed student recovery validates identity, CAPTCHA, SMS OTP, and on
   const testMarker = `${Date.now()}${Math.floor(Math.random() * 1000000)}`;
   const ip = `recovery-test-${testMarker}`;
   const password = `Original-${testMarker}-Password`;
-  const studentId = String(Math.floor(Math.random() * 1000000000)).padStart(9, '0');
-  const email = `${studentId}@st.tvu.edu.vn`;
+  const studentEmailId = String(Math.floor(Math.random() * 1000000000)).padStart(9, '0');
+  const studentId = `${studentEmailId}12345678901`;
+  const email = `${studentEmailId}@st.tvu.edu.vn`;
   const phone = `+849${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`;
   const lecturerEmail = `recovery-${testMarker}@tvu.edu.vn`;
   const lecturerPhone = `+848${String(Math.floor(Math.random() * 100000000)).padStart(8, '0')}`;
@@ -97,6 +98,7 @@ test('MySQL-backed student recovery validates identity, CAPTCHA, SMS OTP, and on
     const user = await models.User.create({
       full_name: 'Password recovery integration student',
       email,
+      institutional_code: studentId,
       password_hash: await bcrypt.hash(password, 4),
       role: 'student',
       phone_number: phone,
@@ -223,7 +225,7 @@ test('MySQL-backed student recovery validates identity, CAPTCHA, SMS OTP, and on
 
     const mismatchRequests = [
       { email: `111111111@st.tvu.edu.vn`, studentId },
-      { studentId: studentId === '999999999' ? '999999998' : '999999999' },
+      { studentId: studentId === '11111111111111111111' ? '22222222222222222222' : '11111111111111111111' },
       { classCode: `${classCode}X` },
       { phoneNumber: '+84999999999' }
     ];

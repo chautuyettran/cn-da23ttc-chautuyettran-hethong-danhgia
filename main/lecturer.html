@@ -11,9 +11,10 @@
 <body>
   <nav class="navbar navbar-expand-lg navbar-dark app-nav">
     <div class="container">
-      <a class="navbar-brand fw-semibold d-flex align-items-center gap-2" href="/main/lecturer.html">
-        <img class="brand-logo" src="/assets/images/tvu-logo.webp" alt="Logo Trường Đại học Trà Vinh">
-        <span>Cổng giảng viên</span>
+      <a class="navbar-brand university-brand" href="/main/lecturer.html" aria-label="Đại học Trà Vinh">
+        <img class="university-seal" src="/assets/images/tvu-logo.webp" alt="">
+        <span class="university-divider" aria-hidden="true"></span>
+        <span class="university-name"><strong>ĐẠI HỌC TRÀ VINH</strong><span>TRA VINH UNIVERSITY</span></span>
       </a>
       <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#lecturer-navigation" aria-controls="lecturer-navigation" aria-expanded="false" aria-label="Mở điều hướng">
         <span class="navbar-toggler-icon"></span>
@@ -22,7 +23,9 @@
         <div class="navbar-nav ms-auto align-items-lg-center gap-lg-1 py-2 py-lg-0">
           <a class="nav-link" href="#overview">Tổng quan</a>
           <a class="nav-link" href="#course-evaluations">Đánh giá theo môn học</a>
+          <a class="nav-link" href="#cohort-results">Kết quả tổng hợp</a>
           <a class="nav-link" href="#course-comparison">So sánh môn học</a>
+          <a class="nav-link" href="/main/reports.html">Báo cáo tổng hợp</a>
           <a class="nav-link" href="#additional-questions">Câu hỏi bổ sung</a>
           <a class="nav-link" href="/main/profile.html">Thông tin tài khoản</a>
           <button class="btn btn-light btn-sm ms-lg-2" data-logout>Đăng xuất</button>
@@ -89,6 +92,21 @@
       <p id="feedback-note" class="small text-secondary mt-3 mb-0"></p>
     </section>
 
+    <section id="cohort-results" class="mb-5">
+      <div class="section-heading"><div><h2 class="h4">Kết quả tổng hợp theo học phần, giảng viên và chuyên ngành</h2><p class="text-secondary">Tách riêng kết quả của từng giảng viên để phân biệt khi cùng học phần có nhiều người phụ trách.</p></div></div>
+      <p id="cohort-average-note" class="small text-secondary"></p>
+      <article class="panel mb-3">
+        <div id="cohort-empty" class="text-secondary py-5 text-center">Chưa có dữ liệu đánh giá phù hợp.</div>
+        <div class="chart-wrap d-none" id="cohort-chart-wrap"><canvas id="cohort-chart" aria-label="Điểm trung bình theo học phần và chuyên ngành"></canvas></div>
+      </article>
+      <div class="table-responsive panel">
+        <table class="table table-hover align-middle mb-0">
+          <thead><tr><th>Học phần</th><th>Giảng viên giảng dạy</th><th>Chuyên ngành</th><th>Lượt đánh giá</th><th>Điểm trung bình</th><th>Phiếu ẩn danh</th></tr></thead>
+          <tbody id="cohort-average-table"></tbody>
+        </table>
+      </div>
+    </section>
+
     <section id="course-comparison" class="mb-5">
       <div class="section-heading"><div><h2 class="h4">So sánh môn học</h2><p class="text-secondary">So sánh điểm trung bình chung theo học kỳ và năm học đã chọn.</p></div></div>
       <article class="panel mb-3">
@@ -127,6 +145,11 @@
               <select id="question-filter-assignment" class="form-select form-select-sm w-auto" aria-label="Lọc câu hỏi theo môn học"></select>
             </div>
             <div id="lecturer-question-list" class="d-grid gap-2"></div>
+            <div class="border-top mt-4 pt-3">
+              <h3 class="h6">Câu hỏi chung và theo khoa</h3>
+              <p class="small text-secondary">Các câu hỏi do quản trị viên tạo, dùng chung hoặc áp dụng cho khoa của bạn.</p>
+              <div id="shared-question-list" class="d-grid gap-2"></div>
+            </div>
           </article>
         </div>
       </div>

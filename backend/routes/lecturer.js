@@ -3,6 +3,7 @@ const { z } = require('zod');
 const models = require('../models');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { getEvaluationPolicy } = require('../services/evaluation-analytics');
+const { activeQuestionFilter } = require('../utils/survey-questions');
 
 const idSchema = z.string().regex(/^[a-f\d]{24}$/i);
 const router = express.Router();
@@ -12,6 +13,29 @@ router.use((req, res, next) => {
     return res.status(403).json({ error: 'Tài khoản giảng viên chưa được liên kết hồ sơ giảng viên.' });
   }
   return next();
+});
+
+router.get('/shared-questions', async (req, res, next) => {
+  try {
+    const lecturerAccount = await models.User.findOne({
+      _id: req.user.id, role: 'lecturer'
+    }).select('department').lean();
+    if (!lecturerAccount) {
+      return res.status(404).json({ error: 'Không tìm thấy tài khoản giảng viên.' });
+    }
+    const questions = await models.SurveyQuestion.find(
+      activeQuestionFilter(lecturerAccount.department)
+    ).select('text department question_type').sort({ createdAt: 1, _id: 1 }).lean();
+    return res.json({
+      questions: questions.map((question) => ({
+        text: question.text,
+        department: question.department || '',
+        questionType: question.question_type || 'likert'
+      }))
+    });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 router.get('/analytics', async (req, res, next) => {

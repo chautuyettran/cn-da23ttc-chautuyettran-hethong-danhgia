@@ -13,7 +13,7 @@ const definitions = {
     ref: { lecturer_id: 'Lecturer' },
   },
   Lecturer: { table: 'lecturers', ref: { user_id: 'User' } },
-  Course: { table: 'courses' },
+  Course: { table: 'courses', ref: { lecturer_id: 'Lecturer' } },
   Class: { table: 'classes', ref: { course_id: 'Course' } },
   TeachingAssignment: {
     table: 'teaching_assignments',
@@ -593,6 +593,7 @@ async function evaluationReportRows(filter = {}) {
   const [rows] = await execute(connectionFor(),
     `SELECT
        survey.id AS survey_id, survey.title AS survey_title, survey.created_at AS survey_created_at,
+       e.department AS student_department,
        assignment.academic_year, assignment.semester,
        lecturer.full_name AS lecturer_name, lecturer.department,
        course.title AS course_title, course.code AS course_code, classroom.name AS class_name,
@@ -618,8 +619,76 @@ async function evaluationReportRows(filter = {}) {
      ${where.sql ? `WHERE ${where.sql}` : ''}
      GROUP BY survey.id, survey.title, survey.created_at, assignment.academic_year,
        assignment.semester, lecturer.full_name, lecturer.department, course.title,
-       course.code, classroom.name, ans.question_id, ans.text_value, ans.response_text
+       course.code, classroom.name, e.department, ans.question_id, ans.text_value, ans.response_text
      ORDER BY survey.created_at DESC, ans.question_id`,
+    where.params,
+  );
+  return rows;
+}
+
+async function evaluationCourseAverages(filter = {}) {
+  const where = buildWhere(filter, models.Evaluation.definition, 'e');
+  const [rows] = await execute(connectionFor(),
+    `SELECT
+       course_evaluations.course_id, course_evaluations.course_code,
+       course_evaluations.course_title, course_evaluations.lecturer_id,
+       course_evaluations.lecturer_name, course_evaluations.student_department,
+       SUM(course_evaluations.has_ratings) AS responses,
+       SUM(course_evaluations.rating_count) AS rating_count,
+       AVG(course_evaluations.average_score) AS average,
+       SUM(course_evaluations.score_1) AS score_1,
+       SUM(course_evaluations.score_2) AS score_2,
+       SUM(course_evaluations.score_3) AS score_3,
+       SUM(course_evaluations.score_4) AS score_4,
+       SUM(course_evaluations.score_5) AS score_5
+     FROM (
+       SELECT
+         course.id AS course_id, course.code AS course_code, course.title AS course_title,
+         lecturer.id AS lecturer_id, lecturer.full_name AS lecturer_name,
+         COALESCE(NULLIF(TRIM(e.department), ''), 'Chưa ghi nhận chuyên ngành') AS student_department,
+         e.id AS evaluation_id, COUNT(ans.score) AS rating_count,
+         AVG(ans.score) AS average_score,
+         CASE WHEN COUNT(ans.score) > 0 THEN 1 ELSE 0 END AS has_ratings,
+         COALESCE(SUM(ans.score = 1), 0) AS score_1,
+         COALESCE(SUM(ans.score = 2), 0) AS score_2,
+         COALESCE(SUM(ans.score = 3), 0) AS score_3,
+         COALESCE(SUM(ans.score = 4), 0) AS score_4,
+         COALESCE(SUM(ans.score = 5), 0) AS score_5
+       FROM evaluations e
+       JOIN courses course ON course.id = e.course_id
+       JOIN teaching_assignments assignment ON assignment.id = e.assignment_id
+       JOIN lecturers lecturer ON lecturer.id = assignment.lecturer_id
+       JOIN JSON_TABLE(e.answers, '$[*]' COLUMNS (score TINYINT PATH '$.score')) ans
+       ${where.sql ? `WHERE ${where.sql}` : ''}
+       GROUP BY course.id, course.code, course.title, lecturer.id, lecturer.full_name, e.department, e.id
+     ) course_evaluations
+     GROUP BY course_evaluations.course_id, course_evaluations.course_code,
+       course_evaluations.course_title, course_evaluations.lecturer_id,
+       course_evaluations.lecturer_name, course_evaluations.student_department
+     ORDER BY course_evaluations.course_code, course_evaluations.lecturer_name,
+       course_evaluations.student_department`,
+    where.params,
+  );
+  return rows;
+}
+
+async function evaluationCourseResponses(filter = {}) {
+  const where = buildWhere(filter, models.Evaluation.definition, 'e');
+  const [rows] = await execute(connectionFor(),
+    `SELECT
+       course.id AS course_id, course.code AS course_code, course.title AS course_title,
+       lecturer.id AS lecturer_id, lecturer.full_name AS lecturer_name,
+       COALESCE(NULLIF(TRIM(e.department), ''), 'Chưa ghi nhận chuyên ngành') AS student_department,
+       e.id AS evaluation_id, COUNT(ans.score) AS rating_count, AVG(ans.score) AS average
+     FROM evaluations e
+     JOIN courses course ON course.id = e.course_id
+     JOIN teaching_assignments assignment ON assignment.id = e.assignment_id
+     JOIN lecturers lecturer ON lecturer.id = assignment.lecturer_id
+     JOIN JSON_TABLE(e.answers, '$[*]' COLUMNS (score TINYINT PATH '$.score')) ans
+     ${where.sql ? `WHERE ${where.sql}` : ''}
+     GROUP BY course.id, course.code, course.title, lecturer.id, lecturer.full_name, e.department, e.id
+     HAVING COUNT(ans.score) > 0
+     ORDER BY course.code, lecturer.full_name, student_department, average`,
     where.params,
   );
   return rows;
@@ -654,6 +723,8 @@ models.User.validateDocument = (user) => {
 module.exports = {
   ...models,
   averageEvaluationScore,
+  evaluationCourseAverages,
+  evaluationCourseResponses,
   evaluationReportRows,
   Types: { ObjectId: String, isValidObjectId: (value) => /^[a-f\d]{24}$/i.test(String(value)) },
   async close() {

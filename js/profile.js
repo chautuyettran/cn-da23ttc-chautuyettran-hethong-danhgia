@@ -29,6 +29,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       document.getElementById('profile-section-description').textContent =
         'Email và khoa được quản lý theo hồ sơ của nhà trường.';
       document.getElementById('profile-avatar').alt = 'Ảnh đại diện giảng viên';
+    } else {
+      await loadClassOptions();
     }
     await loadProfile();
   } catch (error) {
@@ -62,6 +64,17 @@ document.addEventListener('DOMContentLoaded', async () => {
       showRequestError(error);
       throw error;
     }
+  }
+
+  async function loadClassOptions() {
+    const result = await App.api('/api/student/profile/classes');
+    const select = document.getElementById('edit-class');
+    result.classes.forEach((section) => {
+      const option = document.createElement('option');
+      option.value = section.id;
+      option.textContent = `${section.code} — ${section.name}`;
+      select.append(option);
+    });
   }
 
   function renderProfile() {
@@ -146,7 +159,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function resetForm() {
     document.getElementById('edit-name').value = profile.fullName || '';
-    document.getElementById('edit-class').value = profile.classNames.join(', ') || 'Chưa cập nhật';
+    document.getElementById('edit-class').value = profile.classId || '';
     document.getElementById('edit-student-id').value = profile.studentId || 'Chưa cập nhật';
     document.getElementById('edit-department').value = profile.department || 'Chưa cập nhật';
     document.getElementById('edit-class-row').classList.toggle('d-none', role !== 'student');
@@ -175,7 +188,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         body: JSON.stringify({
           full_name: nameInput.value.trim(),
           phone_number: phoneInput.value.trim(),
-          github_url: github
+          github_url: github,
+          ...(role === 'student' ? { class_id: document.getElementById('edit-class').value } : {})
         })
       });
       profile = result.profile;

@@ -2,7 +2,7 @@
   const lecturerStats = document.getElementById('lecturer-stats');
   if (!lecturerStats) return;
 
-  const state = { assignments: [], surveys: [], questions: [], charts: {} };
+  const state = { assignments: [], surveys: [], questions: [], sharedQuestions: [], charts: {} };
   const palette = ['#174a7e', '#2b8a70', '#e6a23c', '#a14f76', '#6574cd', '#4d9fbd'];
 
   async function init() {
@@ -14,9 +14,10 @@
       }
       document.getElementById('lecturer-name').textContent = user.name || user.email;
       await Promise.all([loadAssignments(), loadSurveys()]);
+      await loadSharedQuestions().catch(showError);
       populateFilters();
       bindEvents();
-      await Promise.all([loadAnalytics(), loadQuestions()]);
+      await Promise.all([loadAnalytics(), loadCourseAverages(), loadQuestions()]);
     } catch (error) {
       if (error.status === 401 || error.status === 403) {
         window.location.replace('/main/login.html');
@@ -38,6 +39,12 @@
   async function loadSurveys() {
     const result = await App.api('/api/lecturer/surveys');
     state.surveys = result.surveys;
+  }
+
+  async function loadSharedQuestions() {
+    const result = await App.api('/api/lecturer/shared-questions');
+    state.sharedQuestions = result.questions;
+    renderSharedQuestions();
   }
 
   function addOption(select, value, label) {
@@ -73,7 +80,10 @@
 
   function bindEvents() {
     ['filter-course', 'filter-year', 'filter-semester', 'filter-survey'].forEach((id) => {
-      document.getElementById(id).addEventListener('change', loadAnalytics);
+      document.getElementById(id).addEventListener('change', () => {
+        loadAnalytics();
+        if (id !== 'filter-survey') loadCourseAverages();
+      });
     });
     document.getElementById('question-filter-assignment').addEventListener('change', loadQuestions);
     document.getElementById('question-form').addEventListener('submit', createQuestion);
@@ -123,6 +133,29 @@
       const result = await App.api(`/api/lecturer/analytics${query ? `?${query}` : ''}`);
       renderAnalytics(result);
     } catch (error) {
+      showError(error);
+    }
+  }
+
+  async function loadCourseAverages() {
+    const params = new URLSearchParams();
+    const filters = {
+      courseId: 'filter-course',
+      academicYear: 'filter-year',
+      semester: 'filter-semester'
+    };
+    for (const [key, id] of Object.entries(filters)) {
+      const value = document.getElementById(id).value;
+      if (value) params.set(key, value);
+    }
+    try {
+      const result = await App.api(`/api/reports?${params.toString()}`);
+      renderCourseAverages(result.courseAverages || []);
+    } catch (error) {
+      document.getElementById('cohort-average-note').textContent = error.message;
+      document.getElementById('cohort-empty').textContent = 'Không thể tải kết quả tổng hợp.';
+      showChartOrEmpty('cohort', false);
+      destroyChart('cohort');
       showError(error);
     }
   }
@@ -252,6 +285,65 @@
     }], { scales: { y: { min: 0, max: 5, ticks: { stepSize: 1 } } } });
   }
 
+  function renderCourseAverages(rows) {
+    const table = document.getElementById('cohort-average-table');
+    const visibleRows = rows.filter((row) => row.average !== null);
+    const hasVisibleRows = visibleRows.length > 0;
+    const note = document.getElementById('cohort-average-note');
+    const empty = document.getElementById('cohort-empty');
+    table.replaceChildren();
+    note.textContent = 'Điểm trung bình được tính từ các câu hỏi thang điểm 1–5. Các phiếu riêng lẻ không hiển thị tên hoặc mã sinh viên.';
+    empty.textContent = rows.length
+      ? 'Có phản hồi nhưng chưa có câu trả lời thang điểm 1–5 để tính trung bình.'
+      : 'Chưa có đánh giá phù hợp với học phần/lớp được phân công.';
+    showChartOrEmpty('cohort', hasVisibleRows);
+    if (hasVisibleRows) {
+      drawChart('cohort', 'bar', visibleRows.map((row) =>
+        `${row.courseCode} · ${row.lecturer} · ${row.studentDepartment}`), [{
+        label: 'Điểm trung bình (1–5)',
+        data: visibleRows.map((row) => row.average),
+        backgroundColor: visibleRows.map((_, index) => palette[index % palette.length]),
+        borderRadius: 5
+      }], { scales: { y: { min: 0, max: 5, ticks: { stepSize: 1 } } } });
+    } else {
+      destroyChart('cohort');
+    }
+    rows.forEach((row) => {
+      const tr = document.createElement('tr');
+      [
+        `${row.courseCode} · ${row.course}`,
+        row.lecturer,
+        row.studentDepartment,
+        String(row.responses),
+        row.average === null ? '—' : Number(row.average).toFixed(2)
+      ].forEach((value) => {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        tr.append(cell);
+      });
+      const responsesCell = document.createElement('td');
+      if (row.anonymousResponses?.length) {
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = `Xem ${row.anonymousResponses.length} phiếu`;
+        const list = document.createElement('ul');
+        list.className = 'list-group list-group-flush mt-2';
+        row.anonymousResponses.forEach((response) => {
+          const item = document.createElement('li');
+          item.className = 'list-group-item px-0';
+          item.textContent = `${response.label} · ${Number(response.average).toFixed(2)} / 5`;
+          list.append(item);
+        });
+        details.append(summary, list);
+        responsesCell.append(details);
+      } else {
+        responsesCell.textContent = 'Chưa có điểm thang 1–5';
+      }
+      tr.append(responsesCell);
+      table.append(tr);
+    });
+  }
+
   async function loadQuestions() {
     const courseId = document.getElementById('question-filter-assignment').value;
     const query = courseId ? `?courseId=${encodeURIComponent(courseId)}` : '';
@@ -306,6 +398,34 @@
       const editForm = createQuestionEditForm(question);
       content.append(title, info);
       item.append(content, actions, editForm);
+      list.append(item);
+    }
+  }
+
+  function renderSharedQuestions() {
+    const list = document.getElementById('shared-question-list');
+    list.replaceChildren();
+    if (!state.sharedQuestions.length) {
+      const empty = document.createElement('p');
+      empty.className = 'text-secondary mb-0';
+      empty.textContent = 'Chưa có câu hỏi chung áp dụng cho khoa của bạn.';
+      list.append(empty);
+      return;
+    }
+    for (const question of state.sharedQuestions) {
+      const item = document.createElement('div');
+      item.className = 'border rounded-3 p-3';
+      const text = document.createElement('p');
+      text.className = 'fw-medium mb-1';
+      text.textContent = question.text;
+      const scope = document.createElement('p');
+      scope.className = 'small text-secondary mb-0';
+      const audience = question.department
+        ? `Khoa áp dụng: ${question.department}`
+        : 'Áp dụng cho tất cả khoa';
+      const type = question.questionType === 'text' ? 'Trả lời bằng văn bản' : 'Thang điểm 1–5';
+      scope.textContent = `${audience} · ${type}`;
+      item.append(text, scope);
       list.append(item);
     }
   }

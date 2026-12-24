@@ -42,11 +42,17 @@ test('OTP is six digits including leading zeroes and recovery digests are keyed'
   assert.notEqual(digest('test-value', 'a'.repeat(32)), digest('test-value', 'b'.repeat(32)));
 });
 
-test('student recovery validates the institutional email, matching MSSV shape, class and E.164 phone', () => {
+test('student recovery validates the optional institutional email, MSSV, class and E.164 phone', () => {
   assert.equal(recoveryIdentitySchema.safeParse(studentIdentity).success, true);
   assert.equal(recoveryIdentitySchema.safeParse({ ...studentIdentity, email: 'student@example.com' }).success, false);
+  assert.equal(recoveryIdentitySchema.safeParse({
+    ...studentIdentity, email: 'student-alias@st.tvu.edu.vn', studentId: '12345678901234567890'
+  }).success, true);
   assert.equal(recoveryIdentitySchema.safeParse({ ...studentIdentity, phoneNumber: '0901234567' }).success, false);
   assert.equal(recoveryIdentitySchema.safeParse({ ...studentIdentity, studentId: 'ABC123' }).success, false);
+  assert.equal(recoveryIdentitySchema.safeParse({
+    ...studentIdentity, studentId: '123456789012345678901'
+  }).success, false);
   assert.equal(recoveryIdentitySchema.safeParse({ ...studentIdentity, purpose: 'admin' }).success, false);
 });
 

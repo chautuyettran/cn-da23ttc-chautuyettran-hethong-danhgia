@@ -72,16 +72,45 @@ function createProfileRouter(role = 'student') {
     }
   });
 
+  if (role === 'student') {
+    router.get('/classes', async (req, res, next) => {
+      try {
+        const classes = await models.ClassSection.find()
+          .select('code name')
+          .sort({ name: 1, code: 1 })
+          .lean();
+        return res.json({
+          classes: classes.map((section) => ({
+            id: String(section._id), code: section.code, name: section.name
+          }))
+        });
+      } catch (error) {
+        return next(error);
+      }
+    });
+  }
+
   router.patch('/', async (req, res, next) => {
-    const parsed = profileUpdateSchema.safeParse(req.body);
+    const updateSchema = role === 'student'
+      ? profileUpdateSchema.extend({
+        class_id: z.union([z.string().regex(/^[a-f\d]{24}$/i), z.literal('')]).optional()
+      }).strict()
+      : profileUpdateSchema;
+    const parsed = updateSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Thông tin hồ sơ không hợp lệ.' });
     }
     try {
+      const updatesClass = role === 'student' &&
+        Object.prototype.hasOwnProperty.call(parsed.data, 'class_id');
       const student = await models.User.findOne({
         _id: req.user.id, role, is_active: true
       });
       if (!student) return res.status(404).json({ error: 'Không tìm thấy hồ sơ tài khoản.' });
+      if (updatesClass && parsed.data.class_id) {
+        const sectionExists = await models.ClassSection.exists({ _id: parsed.data.class_id });
+        if (!sectionExists) return res.status(400).json({ error: 'Lớp học không tồn tại.' });
+      }
       const phoneChanged = student.phone_number !== parsed.data.phone_number;
       student.full_name = parsed.data.full_name;
       student.phone_number = parsed.data.phone_number;
@@ -99,6 +128,36 @@ function createProfileRouter(role = 'student') {
             );
             if (!updatedLecturer.matchedCount) {
               throw new Error('Không tìm thấy hồ sơ giảng viên được liên kết.');
+            }
+          });
+        } finally {
+          await session.endSession();
+        }
+      } else if (updatesClass) {
+        const session = await models.User.db.startSession();
+        try {
+          await session.withTransaction(async () => {
+            const [lockedUsers] = await session.connection.execute(
+              'SELECT id FROM users WHERE id = ? AND role = ? AND is_active = 1 FOR UPDATE',
+              [req.user.id, 'student']
+            );
+            if (!lockedUsers.length) {
+              const error = new Error('Không tìm thấy hồ sơ tài khoản.');
+              error.status = 404;
+              throw error;
+            }
+            await student.save({ session });
+            const currentEnrollment = await models.Enrollment.findOne({
+              student_id: student._id
+            }).session(session);
+            if (currentEnrollment && String(currentEnrollment.class_id) !== parsed.data.class_id) {
+              await models.Enrollment.deleteMany({ student_id: student._id }, { session });
+            }
+            if (parsed.data.class_id &&
+                (!currentEnrollment || String(currentEnrollment.class_id) !== parsed.data.class_id)) {
+              await models.Enrollment.create([{
+                student_id: student._id, class_id: parsed.data.class_id
+              }], { session });
             }
           });
         } finally {
@@ -283,7 +342,7 @@ async function removeOwnedAvatar(filename, studentId, role) {
 async function readProfile(studentId, role, lecturerId) {
   const student = await models.User.findOne({
     _id: studentId, role, is_active: true
-  }).select('full_name email phone_number github_url avatar_filename').lean();
+  }).select('full_name email institutional_code phone_number github_url avatar_filename').lean();
   if (!student) return null;
   const [enrollments, lecturer] = await Promise.all([
     role === 'student'
@@ -297,18 +356,21 @@ async function readProfile(studentId, role, lecturerId) {
       : Promise.resolve(null)
   ]);
   const classes = enrollments
-    .map(({ class_id: section }) => section && ({ name: section.name, code: section.code }))
+    .map(({ class_id: section }) => section && ({
+      id: String(section._id), name: section.name, code: section.code
+    }))
     .filter(Boolean);
   const profile = {
     fullName: student.full_name,
     classNames: classes.map((section) => section.name),
     classCodes: classes.map((section) => section.code),
-    studentId: studentIdFromEmail(student.email) || '',
+    studentId: student.institutional_code || studentIdFromEmail(student.email) || '',
     email: student.email,
     phoneNumber: student.phone_number || '',
     githubUrl: student.github_url || '',
     avatarUrl: student.avatar_filename ? `/api/${role}/profile/avatar` : ''
   };
+  if (role === 'student') profile.classId = classes[0]?.id || '';
   if (role === 'lecturer') profile.department = lecturer?.department || '';
   return profile;
 }

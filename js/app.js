@@ -26,6 +26,7 @@
   function showAlert(message, type = 'danger', host = document.getElementById('alert-area')) {
     if (!host) return;
     host.replaceChildren();
+    if (!message) return;
     const alert = document.createElement('div');
     alert.className = `alert alert-${type}`;
     alert.setAttribute('role', 'status');
