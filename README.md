@@ -1,6 +1,6 @@
-<<<<<<< HEAD
+
 # Hệ thống đánh giá và phản hồi chất lượng giảng dạy
-=======
+
 # Đề tài: Xây dựng ứng dụng đánh giá và phản hồi chất lượng giảng dạy dựa trên Chart.js và Express.js
 # Giảng viên hướng dẫn:
 - ThS. Nguyễn Khắc Quốc
@@ -11,7 +11,7 @@
 - Số điện thoại: 0342218606
 - Mail sinh viên: 110122189@st.tvu.edu.vn
 - Mail cá nhân: chautuyettran12@gmail.com
->>>>>>>
+
 
 Ứng dụng web giúp sinh viên gửi đánh giá học phần, giảng viên xem kết quả tổng hợp và quản trị viên quản lý dữ liệu khảo sát. Giao diện được xây dựng bằng HTML, CSS và JavaScript; máy chủ dùng Node.js/Express và cơ sở dữ liệu MySQL.
 
