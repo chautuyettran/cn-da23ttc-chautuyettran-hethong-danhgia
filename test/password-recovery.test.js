@@ -15,8 +15,6 @@ const { TwilioSmsProvider } = require('../backend/services/sms-provider');
 
 const studentIdentity = {
   email: '110122189@st.tvu.edu.vn',
-  studentId: '110122189',
-  classCode: 'DA23TTC',
   phoneNumber: '+84901234567',
   challengeId: 'a'.repeat(64),
   captcha: 'aB3dE7',
@@ -42,23 +40,18 @@ test('OTP is six digits including leading zeroes and recovery digests are keyed'
   assert.notEqual(digest('test-value', 'a'.repeat(32)), digest('test-value', 'b'.repeat(32)));
 });
 
-test('student recovery validates the optional institutional email, MSSV, class and E.164 phone', () => {
+test('student recovery requires and validates the institutional email and E.164 phone', () => {
   assert.equal(recoveryIdentitySchema.safeParse(studentIdentity).success, true);
+  assert.equal(recoveryIdentitySchema.safeParse({ ...studentIdentity, email: '' }).success, false);
   assert.equal(recoveryIdentitySchema.safeParse({ ...studentIdentity, email: 'student@example.com' }).success, false);
-  assert.equal(recoveryIdentitySchema.safeParse({
-    ...studentIdentity, email: 'student-alias@st.tvu.edu.vn', studentId: '12345678901234567890'
-  }).success, true);
   assert.equal(recoveryIdentitySchema.safeParse({ ...studentIdentity, phoneNumber: '0901234567' }).success, false);
-  assert.equal(recoveryIdentitySchema.safeParse({ ...studentIdentity, studentId: 'ABC123' }).success, false);
-  assert.equal(recoveryIdentitySchema.safeParse({
-    ...studentIdentity, studentId: '123456789012345678901'
-  }).success, false);
   assert.equal(recoveryIdentitySchema.safeParse({ ...studentIdentity, purpose: 'admin' }).success, false);
 });
 
-test('lecturer recovery supports known or forgotten email with verified identity details', () => {
+test('lecturer recovery requires a verified institutional email and identity details', () => {
   const identity = {
     role: 'lecturer',
+    email: 'lecturer@tvu.edu.vn',
     fullName: 'Integration Lecturer',
     department: 'Engineering',
     phoneNumber: '+84901234567',
@@ -67,6 +60,7 @@ test('lecturer recovery supports known or forgotten email with verified identity
     purpose: 'recover'
   };
   assert.equal(recoveryIdentitySchema.safeParse(identity).success, true);
+  assert.equal(recoveryIdentitySchema.safeParse({ ...identity, email: '' }).success, false);
   assert.equal(recoveryIdentitySchema.safeParse({
     ...identity, email: 'lecturer@tvu.edu.vn'
   }).success, true);

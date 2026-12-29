@@ -18,7 +18,7 @@
       <h1 class="login-project-title">Hệ thống đánh giá và phản hồi chất lượng giảng dạy</h1>
       <h2 class="login-title">Đăng nhập hệ thống</h2>
       <div id="alert-area" aria-live="polite"></div>
-      <form id="login-form" novalidate>
+      <form id="login-form" action="/api/auth/login" method="post" autocomplete="on" novalidate>
         <div class="mb-3">
           <label for="email" class="form-label">Email đăng nhập</label>
           <input id="email" name="email" class="form-control" type="email" autocomplete="username" required maxlength="255">

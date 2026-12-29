@@ -5,19 +5,19 @@ const fieldSets = {
     { key: 'email', label: 'Email', type: 'email', required: true },
     { key: 'password', label: 'Mật khẩu (8–20 ký tự)', type: 'password', required: true, minLength: 8, maxLength: 20 },
     { key: 'role', label: 'Vai trò', type: 'select', required: true, options: [['', 'Chọn vai trò'], ['student', 'Sinh viên'], ['lecturer', 'Giảng viên']] },
-    { key: 'institutional_code', label: 'Mã số', required: true, maxLength: 20, pattern: '[0-9]{1,20}', inputMode: 'numeric' },
+    { key: 'institutional_code', label: 'Mã số', required: false, maxLength: 20, pattern: '[0-9]{1,20}', inputMode: 'numeric' },
     { key: 'class_code', label: 'Mã lớp', required: true, maxLength: 30 },
     { key: 'class_name', label: 'Tên lớp', maxLength: 150 },
     { key: 'academic_year', label: 'Năm học', maxLength: 20 }
   ],
   'student-users': [
-    { key: 'institutional_code', label: 'Mã số sinh viên', required: true, maxLength: 20, pattern: '[0-9]{1,20}', inputMode: 'numeric' },
+    { key: 'institutional_code', label: 'Mã số sinh viên', required: false, maxLength: 20, pattern: '[0-9]{1,20}', inputMode: 'numeric' },
     { key: 'full_name', label: 'Họ và tên', required: true },
     { key: 'department', label: 'Khoa', maxLength: 150, helpText: 'Nhập chính xác mã hoặc tên chuyên ngành TVU để lọc học phần và khảo sát cho sinh viên.' },
     { key: 'email', label: 'Email', type: 'email', required: true }
   ],
   'lecturer-users': [
-    { key: 'institutional_code', label: 'Mã số giảng viên', required: true, maxLength: 20, pattern: '[0-9]{1,20}', inputMode: 'numeric' },
+    { key: 'institutional_code', label: 'Mã số giảng viên', required: false, maxLength: 20, pattern: '[0-9]{1,20}', inputMode: 'numeric' },
     { key: 'full_name', label: 'Họ và tên', required: true },
     { key: 'department', label: 'Khoa / bộ môn', required: true, maxLength: 150 },
     { key: 'email', label: 'Email', type: 'email', required: true }
@@ -290,9 +290,10 @@ function setupAccountRoleFields() {
       student: 'Mã số sinh viên',
       lecturer: 'Mã số giảng viên'
     };
-    codeWrap.classList.toggle('d-none', !role);
-    codeLabel.textContent = codeLabels[role] || 'Mã số';
-    codeInput.required = Boolean(role);
+    codeWrap.classList.remove('d-none');
+    codeLabel.textContent = `${codeLabels[role] || 'Mã số'} (không bắt buộc)`;
+    codeInput.required = false;
+    codeWrap.classList.remove('d-none');
     classCodeWrap.classList.toggle('d-none', !isStudent);
     classCodeInput.required = isStudent;
     updateClassDetails();
@@ -734,6 +735,7 @@ async function save(event) {
   const button = form.querySelector('button[type="submit"]');
   const body = {};
   new FormData(form).forEach((value, key) => { body[key] = value; });
+  body.institutional_code = String(body.institutional_code || '').trim();
   if (resource === 'accounts' && body.role !== 'student') {
     delete body.class_code;
     delete body.class_name;
@@ -792,6 +794,7 @@ async function loadList() {
     let endpoint = `/api/admin/${resource}`;
     if (resource === 'assignments' || resource === 'surveys') endpoint += '/list';
     if (resource === 'enrollments') endpoint = '/api/admin/enrollments/list';
+    if (resource === 'password-requests') endpoint = '/api/admin/password-requests/list';
     const response = await App.api(endpoint);
     const items = resource === 'policy' ? [response.policy] : response.items;
     const columns = resource === 'policy' ? ['scope', 'max_submissions', 'allow_revisions', 'min_report_responses'] :
@@ -799,6 +802,7 @@ async function loadList() {
       resource === 'student-users' ? ['institutional_code', 'full_name', 'class_name', 'department', 'email', 'is_active'] :
       resource === 'lecturer-users' ? ['institutional_code', 'full_name', 'department', 'email', 'is_active'] :
       resource === 'lecturers' ? ['lecturer_code', 'full_name', 'department', 'email'] :
+      resource === 'password-requests' ? ['email', 'purpose', 'status', 'created_at'] :
       resource === 'courses' ? ['code', 'title', 'description', 'major_names', 'survey_starts_at', 'survey_ends_at', 'question_set_title'] :
       resource === 'majors' ? ['code', 'title', 'faculty', 'is_active'] :
       resource === 'question-sets' ? ['code', 'title', 'question_count', 'required_count'] :
@@ -809,7 +813,7 @@ async function loadList() {
       resource === 'lecturer-questions' ? ['lecturer_code', 'lecturer_name', 'course_title', 'class_name', 'text', 'is_active'] :
       resource === 'classes' ? ['code', 'name', 'academic_year'] :
       (fieldSets[resource] || []).map((field) => field.key);
-    const labels = { institutional_code: 'Mã số', student_code: 'Mã số sinh viên', lecturer_code: 'Mã số giảng viên', full_name: 'Họ và tên', department: 'Khoa', email: 'Email', code: 'Mã', title: 'Tên', description: 'Mô tả', faculty: 'Nhóm ngành TVU', major_names: 'Chuyên ngành', survey_starts_at: 'Bắt đầu khảo sát', survey_ends_at: 'Kết thúc khảo sát', question_set_title: 'Bộ câu hỏi hiện dùng', question_count: 'Số câu', required_count: 'Câu bắt buộc', course_code: 'Mã học phần', lecturers: 'Giảng viên giảng dạy', lecturer_name: 'Giảng viên giảng dạy', name: 'Tên lớp', academic_year: 'Năm học', semester: 'Học kỳ', text: 'Nội dung câu hỏi', category: 'Nhóm câu hỏi', question_type: 'Hình thức trả lời', is_active: 'Hoạt động', is_required: 'Bắt buộc', role: 'Vai trò', lecturer_id: 'Giảng viên', course_title: 'Học phần', class_name: 'Lớp', status: 'Trạng thái', starts_at: 'Bắt đầu', ends_at: 'Kết thúc', class_id: 'Lớp', scope: 'Phạm vi', max_submissions: 'Số lần gửi tối đa', allow_revisions: 'Cho phép chỉnh sửa', min_report_responses: 'Ngưỡng báo cáo', phone_number: 'Điện thoại khôi phục', phone_verified: 'Đã xác minh điện thoại' };
+    const labels = { institutional_code: 'Mã số', student_code: 'Mã số sinh viên', lecturer_code: 'Mã số giảng viên', full_name: 'Họ và tên', department: 'Khoa', email: 'Email', code: 'Mã', title: 'Tên', description: 'Mô tả', faculty: 'Nhóm ngành TVU', major_names: 'Chuyên ngành', survey_starts_at: 'Bắt đầu khảo sát', survey_ends_at: 'Kết thúc khảo sát', question_set_title: 'Bộ câu hỏi hiện dùng', question_count: 'Số câu', required_count: 'Câu bắt buộc', course_code: 'Mã học phần', lecturers: 'Giảng viên giảng dạy', lecturer_name: 'Giảng viên giảng dạy', name: 'Tên lớp', academic_year: 'Năm học', semester: 'Học kỳ', text: 'Nội dung câu hỏi', category: 'Nhóm câu hỏi', question_type: 'Hình thức trả lời', is_active: 'Hoạt động', is_required: 'Bắt buộc', role: 'Vai trò', lecturer_id: 'Giảng viên', course_title: 'Học phần', class_name: 'Lớp', status: 'Trạng thái', starts_at: 'Bắt đầu', ends_at: 'Kết thúc', class_id: 'Lớp', scope: 'Phạm vi', max_submissions: 'Số lần gửi tối đa', allow_revisions: 'Cho phép chỉnh sửa', min_report_responses: 'Ngưỡng báo cáo', phone_number: 'Điện thoại khôi phục', phone_verified: 'Đã xác minh điện thoại', purpose: 'Loại yêu cầu', created_at: 'Thời gian gửi' };
     const header = document.createElement('tr');
     [...columns.map((key) => labels[key] || key), 'Thao tác'].forEach((text) => {
       const th = document.createElement('th');
@@ -839,6 +843,9 @@ async function loadList() {
         if (key === 'is_required') value = item.is_required ? 'Có' : 'Không';
         if (key === 'scope') value = item.scope === 'survey' ? 'Theo từng khảo sát' : 'Theo phân công và học kỳ';
         if (key === 'role') value = ({ admin: 'Quản trị viên', lecturer: 'Giảng viên', student: 'Sinh viên' })[value] || value;
+        if (key === 'purpose') value = value === 'recover' ? 'Lấy lại mật khẩu' : 'Đổi mật khẩu';
+        if (key === 'status') value = ({ pending: 'Chưa duyệt', approved: 'Đã duyệt', rejected: 'Đã từ chối' })[value] || value;
+        if (key === 'created_at' && value) value = App.formatDateTime(value);
         if (key === 'question_type') value = value === 'text'
           ? `Nhập liệu (${item.is_required ? 'bắt buộc' : 'không bắt buộc'})`
           : 'Thang điểm 1–5';
@@ -849,7 +856,22 @@ async function loadList() {
         row.append(cell);
       });
       const actions = document.createElement('td');
-      if (resource === 'question-sets') {
+      if (resource === 'password-requests') {
+        if (item.status === 'pending') {
+          actions.append(makeActionButton('Duyệt', 'btn-outline-success', async () => {
+            const result = await App.api(`/api/admin/password-requests/${item.id}/approve`, { method: 'PUT' });
+            await loadList();
+            return result;
+          }));
+          actions.append(document.createTextNode(' '), makeActionButton('Từ chối', 'btn-outline-danger', async () => {
+            const result = await App.api(`/api/admin/password-requests/${item.id}/reject`, { method: 'PUT' });
+            await loadList();
+            return result;
+          }));
+        } else {
+          actions.textContent = '—';
+        }
+      } else if (resource === 'question-sets') {
         const detailLink = document.createElement('a');
         detailLink.className = 'btn btn-sm btn-outline-primary';
         detailLink.href = `/main/question-details.html?type=question-set&id=${encodeURIComponent(item.id)}`;

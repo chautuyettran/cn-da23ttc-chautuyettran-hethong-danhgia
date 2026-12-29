@@ -19,15 +19,15 @@
       <div id="alert-area" aria-live="polite"></div>
 
       <section id="mode-selection">
-        <p class="text-secondary">Sinh viên và giảng viên có thể xác minh bằng số điện thoại đã đăng ký để xem lại thông tin tài khoản hoặc đặt lại mật khẩu.</p>
+        <p class="text-secondary">Chọn thao tác bạn cần thực hiện.</p>
         <div class="d-grid gap-3">
           <button class="btn btn-outline-primary recovery-mode" type="button" data-mode="recover">
             <strong>Lấy lại mật khẩu</strong>
-            <span class="d-block small">Xác minh hồ sơ sinh viên bằng OTP gửi đến điện thoại đã đăng ký.</span>
+            <span class="d-block small">Dùng email để gửi yêu cầu lấy lại mật khẩu.</span>
           </button>
           <button class="btn btn-outline-primary recovery-mode" type="button" data-mode="change">
             <strong>Đổi mật khẩu</strong>
-            <span class="d-block small">Xác minh bằng OTP trước khi đặt mật khẩu mới.</span>
+            <span class="d-block small">Dùng email và mật khẩu mới để gửi yêu cầu đổi mật khẩu.</span>
           </button>
         </div>
       </section>
@@ -36,93 +36,21 @@
         <button id="back-to-modes" class="btn btn-link px-0" type="button">← Chọn thao tác khác</button>
         <h2 id="mode-title" class="h5"></h2>
         <form id="recovery-form" novalidate>
-          <div id="identity-fields">
-            <div class="mb-3">
-              <label class="form-label" for="recovery-role">Loại tài khoản</label>
-              <select class="form-select" id="recovery-role" name="role" required>
-                <option value="student">Sinh viên</option>
-                <option value="lecturer">Giảng viên</option>
-              </select>
-            </div>
-            <div class="mb-3">
-              <label class="form-label" for="student-email">Email đăng nhập (nếu nhớ)</label>
-              <input class="form-control" id="student-email" name="email" type="email" autocomplete="username" maxlength="255" placeholder="Để trống nếu bạn quên email">
-            </div>
-            <div id="student-identity">
-              <div class="mb-3">
-              <label class="form-label" for="student-class">Mã lớp</label>
-              <input class="form-control text-uppercase" id="student-class" name="classCode" required maxlength="30" autocomplete="off">
-              </div>
-              <div class="mb-3">
-                <label class="form-label" for="student-id">Mã số sinh viên (MSSV)</label>
-                <input class="form-control" id="student-id" name="studentId" inputmode="numeric" autocomplete="off" required minlength="1" maxlength="20" pattern="[0-9]{1,20}">
-              </div>
-            </div>
-            <div id="lecturer-identity" class="d-none">
-              <div class="mb-3">
-                <label class="form-label" for="lecturer-name">Họ tên giảng viên</label>
-                <input class="form-control" id="lecturer-name" name="fullName" maxlength="150">
-              </div>
-              <div class="mb-3">
-                <label class="form-label" for="lecturer-department">Khoa / bộ môn</label>
-                <input class="form-control" id="lecturer-department" name="department" maxlength="150">
-              </div>
-            </div>
-            <div class="mb-3 recovery-full-row">
-              <label class="form-label" for="registered-phone">Số điện thoại đã đăng ký</label>
-              <input class="form-control" id="registered-phone" name="phoneNumber" type="tel" autocomplete="tel" required maxlength="16" pattern="\+[1-9][0-9]{7,14}" placeholder="+84901234567">
-            </div>
-            <div class="mb-3 recovery-full-row">
-              <label class="form-label" for="captcha-answer">Mã CAPTCHA (6 ký tự)</label>
-              <div class="d-flex align-items-center gap-2 flex-wrap">
-                <img id="captcha-image" width="190" height="54" alt="Mã CAPTCHA ngẫu nhiên gồm sáu chữ hoa, chữ thường và chữ số">
-                <button id="refresh-captcha" class="btn btn-outline-secondary btn-sm" type="button">Tạo mã mới</button>
-              </div>
-              <input class="form-control mt-2 text-uppercase" id="captcha-answer" name="captcha" autocomplete="off" required minlength="6" maxlength="6" pattern="[A-Za-z0-9]{6}">
-            </div>
-            <button id="request-otp" class="btn btn-primary w-100" type="submit">Gửi mã xác minh</button>
+          <div class="mb-3">
+            <label class="form-label" for="recovery-email">Email đăng nhập</label>
+            <input class="form-control" id="recovery-email" name="email" type="email" autocomplete="username" maxlength="255" required>
           </div>
-
-          <div id="otp-fields" class="d-none">
-            <div class="alert alert-info" role="status">Nếu thông tin khớp hồ sơ và số điện thoại đã được xác minh, hệ thống sẽ xử lý yêu cầu. Mã OTP có hiệu lực trong 5 phút.</div>
-            <div class="mb-3">
-              <label class="form-label" for="otp-code">Mã OTP gồm 6 chữ số</label>
-              <input class="form-control" id="otp-code" name="otp" inputmode="numeric" autocomplete="one-time-code" required minlength="6" maxlength="6" pattern="[0-9]{6}">
-            </div>
-            <div class="d-flex gap-2 flex-wrap">
-              <button id="verify-otp" class="btn btn-primary" type="submit">Xác minh OTP</button>
-              <button id="resend-otp" class="btn btn-outline-primary" type="button" disabled>Gửi lại mã OTP</button>
-              <span id="resend-countdown" class="align-self-center small text-secondary" aria-live="polite"></span>
-            </div>
-          </div>
-
-          <div id="recovered-account" class="d-none">
-            <div class="alert alert-success" role="status">Đã xác minh tài khoản. Thông tin bên dưới chỉ hiển thị sau khi xác minh OTP.</div>
-            <p id="account-info-error" class="alert alert-danger d-none" role="alert"></p>
-            <dl id="recovered-account-details" class="row"></dl>
-            <div class="d-flex flex-wrap gap-2">
-              <button id="retry-account-info" class="btn btn-outline-secondary d-none" type="button">Tải lại thông tin</button>
-              <button id="reset-after-recovery" class="btn btn-outline-primary d-none" type="button">Đặt lại mật khẩu</button>
-            </div>
-          </div>
-
           <div id="password-fields" class="d-none">
-            <div class="mb-3">
-              <label class="form-label" for="new-password">Mật khẩu mới (8–20 ký tự)</label>
-              <div class="input-group">
-                <input class="form-control" id="new-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="20" required>
-                <button class="btn btn-outline-secondary" type="button" data-password-toggle="new-password" aria-label="Hiện mật khẩu mới">Hiện</button>
-              </div>
-            </div>
-            <div class="mb-3">
-              <label class="form-label" for="confirm-password">Xác nhận mật khẩu mới</label>
-              <div class="input-group">
-                <input class="form-control" id="confirm-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="20" required>
-                <button class="btn btn-outline-secondary" type="button" data-password-toggle="confirm-password" aria-label="Hiện mật khẩu xác nhận">Hiện</button>
-              </div>
-            </div>
-            <button id="save-password" class="btn btn-primary w-100" type="submit">Cập nhật mật khẩu</button>
+          <div class="mb-3">
+            <label class="form-label" for="new-password">Nhập mật khẩu mới</label>
+            <input class="form-control" id="new-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="20" required>
           </div>
+          <div class="mb-3">
+            <label class="form-label" for="confirm-password">Nhập lại mật khẩu mới</label>
+            <input class="form-control" id="confirm-password" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="20" required>
+          </div>
+          </div>
+          <button id="save-password" class="btn btn-primary w-100" type="submit">Cập nhật mật khẩu</button>
         </form>
       </section>
       <p class="recovery-footer mb-0 text-center"><a href="/main/login.html">Quay lại đăng nhập</a></p>

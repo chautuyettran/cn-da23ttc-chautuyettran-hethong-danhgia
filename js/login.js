@@ -1,5 +1,13 @@
 document.addEventListener('DOMContentLoaded', async () => {
   const form = document.getElementById('login-form');
+  const savedEmail = window.localStorage.getItem('last-login-email');
+  if (savedEmail) form.elements.email.value = savedEmail;
+  form.addEventListener('submit', () => {
+    window.setTimeout(() => {
+      const email = form.elements.email.value.trim();
+      if (email) window.localStorage.setItem('last-login-email', email);
+    }, 0);
+  });
   const passwordInput = form.elements.password;
   const passwordToggle = document.getElementById('toggle-login-password');
   passwordToggle.addEventListener('click', () => {

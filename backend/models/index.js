@@ -76,6 +76,7 @@ const definitions = {
   EvaluationPolicy: { table: 'evaluation_policies', boolean: ['allow_revisions'] },
   RecoveryChallenge: { table: 'password_recovery_challenges' },
   RecoveryThrottle: { table: 'password_recovery_limits' },
+  PasswordRequest: { table: 'password_requests' },
 };
 
 const models = {};

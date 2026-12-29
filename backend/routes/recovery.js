@@ -97,6 +97,40 @@ function createRecoveryRouter({
     }
   });
 
+  router.post('/password-request', limit(15 * 60 * 1000, 10), async (req, res, next) => {
+    const parsed = z.object({
+      purpose: z.enum(['recover', 'change']),
+      email: z.string().trim().email().max(255),
+      password: z.string().max(20).optional(),
+      confirmPassword: z.string().max(20).optional()
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Vui lòng nhập email hợp lệ.' });
+    }
+    if (parsed.data.purpose === 'change') {
+      if (!parsed.data.password || !parsed.data.confirmPassword ||
+          parsed.data.password.length < 8 || parsed.data.confirmPassword.length < 8) {
+        return res.status(400).json({ error: 'Mật khẩu mới phải từ 8 đến 20 ký tự.' });
+      }
+      if (parsed.data.password !== parsed.data.confirmPassword) {
+        return res.status(400).json({ error: 'Mật khẩu nhập lại không khớp.' });
+      }
+    }
+    try {
+      const result = await recovery.createPasswordRequest(parsed.data);
+      if (result.status === 'account_not_found') {
+        return res.status(404).json({ error: 'Không tìm thấy tài khoản đang hoạt động với email này.' });
+      }
+      return res.json({
+        message: parsed.data.purpose === 'recover'
+          ? 'Yêu cầu lấy lại mật khẩu đã được gửi đến quản trị viên để duyệt.'
+          : 'Yêu cầu đổi mật khẩu đã được gửi đến quản trị viên để duyệt.'
+      });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
   return router;
 }
 

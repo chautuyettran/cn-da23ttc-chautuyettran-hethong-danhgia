@@ -16,7 +16,7 @@ const CAPTCHA_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456
 const internationalPhoneSchema = z.string().regex(/^\+[1-9]\d{7,14}$/);
 const recoveryIdentitySchema = z.object({
   role: z.enum(['student', 'lecturer']).default('student'),
-  email: z.string().trim().email().max(255).optional().or(z.literal(''))
+  email: z.string().trim().email().max(255)
     .transform((email) => normalizeEmail(email)),
   studentId: z.string().trim().optional().or(z.literal('')),
   classCode: z.string().trim().max(30).optional().or(z.literal(''))
@@ -29,13 +29,7 @@ const recoveryIdentitySchema = z.object({
   purpose: z.enum(['recover', 'change'])
 }).superRefine((identity, context) => {
   if (identity.role === 'student') {
-    if (!/^\d{1,20}$/.test(identity.studentId)) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ['studentId'], message: 'MSSV không hợp lệ.' });
-    }
-    if (!identity.classCode) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ['classCode'], message: 'Vui lòng nhập mã lớp.' });
-    }
-    if (identity.email && !identity.email.endsWith('@st.tvu.edu.vn')) {
+    if (!identity.email.endsWith('@st.tvu.edu.vn')) {
       context.addIssue({ code: z.ZodIssueCode.custom, path: ['email'], message: 'Email sinh viên phải sử dụng miền @st.tvu.edu.vn.' });
     }
   } else {
@@ -45,7 +39,7 @@ const recoveryIdentitySchema = z.object({
     if (!identity.department) {
       context.addIssue({ code: z.ZodIssueCode.custom, path: ['department'], message: 'Vui lòng nhập khoa/bộ môn.' });
     }
-    if (identity.email && !identity.email.endsWith('@tvu.edu.vn')) {
+    if (!identity.email.endsWith('@tvu.edu.vn')) {
       context.addIssue({ code: z.ZodIssueCode.custom, path: ['email'], message: 'Email phải sử dụng miền @tvu.edu.vn.' });
     }
   }
@@ -61,6 +55,38 @@ const passwordChangeSchema = z.object({
 
 function randomToken() {
   return crypto.randomBytes(32).toString('hex');
+}
+
+function passwordCipherKey(secret) {
+  return crypto.createHash('sha256').update(String(secret)).digest();
+}
+
+function encryptPassword(password, secret) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', passwordCipherKey(secret), iv);
+  const encrypted = Buffer.concat([cipher.update(String(password), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64')}.${tag.toString('base64')}.${encrypted.toString('base64')}`;
+}
+
+function decryptPassword(value, secret) {
+  const [ivText, tagText, encryptedText] = String(value || '').split('.');
+  if (!ivText || !tagText || !encryptedText) throw new Error('Mật khẩu yêu cầu không hợp lệ.');
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    passwordCipherKey(secret),
+    Buffer.from(ivText, 'base64')
+  );
+  decipher.setAuthTag(Buffer.from(tagText, 'base64'));
+  return Buffer.concat([
+    decipher.update(Buffer.from(encryptedText, 'base64')),
+    decipher.final()
+  ]).toString('utf8');
+}
+
+function randomPassword() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$';
+  return Array.from({ length: 12 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
 }
 
 function createCaptchaText() {
@@ -151,35 +177,14 @@ function createPasswordRecovery({
 
   async function findEligibleAccount(identity) {
     if (identity.role === 'student') {
-      let student = await models.User.findOne({
-        institutional_code: identity.studentId,
+      const student = await models.User.findOne({
+        email: identity.email,
         role: 'student',
         is_active: true,
         phone_number: identity.phoneNumber,
         phone_verified: true
       }).select('_id email phone_number role institutional_code');
-      if (!student) {
-        const legacyEmail = `${identity.studentId}@st.tvu.edu.vn`;
-        const legacyCode = studentIdFromEmail(legacyEmail);
-        if (legacyCode === identity.studentId) {
-          student = await models.User.findOne({
-            email: legacyEmail,
-            institutional_code: null,
-            role: 'student',
-            is_active: true,
-            phone_number: identity.phoneNumber,
-            phone_verified: true
-          }).select('_id email phone_number role institutional_code');
-        }
-      }
-      if (!student || (identity.email && normalizeEmail(identity.email) !== student.email)) return null;
-      const section = await models.ClassSection.findOne({ code: identity.classCode }).select('_id');
-      if (!section) return null;
-      const enrolled = await models.Enrollment.exists({
-        class_id: section._id,
-        student_id: student._id
-      });
-      return enrolled ? student : null;
+      return student;
     }
 
     const profiles = await models.Lecturer.find({
@@ -386,6 +391,33 @@ function createPasswordRecovery({
     }
   }
 
+  async function createPasswordRequest({ purpose, email, password }) {
+    const normalizedEmail = normalizeEmail(email);
+    const user = await models.User.findOne({
+      email: normalizedEmail,
+      role: { $in: ['student', 'lecturer'] },
+      is_active: true
+    }).select('_id');
+    if (!user) return { status: 'account_not_found' };
+    const existing = await models.PasswordRequest.findOne({
+      email: normalizedEmail,
+      purpose,
+      status: 'pending'
+    });
+    if (!existing) {
+      await models.PasswordRequest.create({
+        email: normalizedEmail,
+        purpose,
+        requested_password_encrypted: purpose === 'change'
+          ? encryptPassword(password, secret)
+          : null,
+        status: 'pending',
+        user_id: user._id
+      });
+    }
+    return { status: 'pending' };
+  }
+
   async function getAccountInfo(resetToken) {
     const challenge = await models.RecoveryChallenge.findOne({
       reset_token_hash: digest(resetToken, secret),
@@ -420,11 +452,16 @@ function createPasswordRecovery({
     return profile;
   }
 
-  return { createCaptcha, requestOtp, resendOtp, verifyOtp, changePassword, getAccountInfo };
+  return {
+    createCaptcha, requestOtp, resendOtp, verifyOtp, changePassword,
+    createPasswordRequest, getAccountInfo,
+    decryptPassword, randomPassword
+  };
 }
 
 module.exports = {
   CAPTCHA_TTL_MS, OTP_TTL_MS, RESEND_DELAY_MS, MAX_OTP_ATTEMPTS,
   internationalPhoneSchema, recoveryIdentitySchema, passwordChangeSchema,
-  createCaptchaText, createOtp, captchaSvg, digest, randomToken, createPasswordRecovery
+  createCaptchaText, createOtp, captchaSvg, digest, randomToken,
+  encryptPassword, decryptPassword, randomPassword, createPasswordRecovery
 };

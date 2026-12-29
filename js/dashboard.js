@@ -106,6 +106,11 @@ function renderStudentSurveys() {
     const surveyText = course.surveys.map((survey) =>
       `${survey.title} ${survey.lecturer_name} ${survey.class_name}`).join(' ').toLocaleLowerCase('vi');
     return !query || courseText.includes(query) || surveyText.includes(query);
+  }).sort((left, right) => {
+    const leftOpen = left.surveys.some((survey) => survey.is_open);
+    const rightOpen = right.surveys.some((survey) => survey.is_open);
+    if (leftOpen !== rightOpen) return leftOpen ? -1 : 1;
+    return `${left.code} ${left.title}`.localeCompare(`${right.code} ${right.title}`, 'vi');
   });
   summary.textContent = `${studentMajor.code ? `${studentMajor.code} · ` : ''}${studentMajor.title} · ${studentCourses.length} học phần · ${surveyCount} khảo sát${query ? ` · ${matchingCourses.length} học phần phù hợp` : ''}.`;
   if (!matchingCourses.length) {
@@ -131,6 +136,10 @@ function renderStudentSurveys() {
       return `${survey.title} ${survey.lecturer_name} ${survey.class_name}`
         .toLocaleLowerCase('vi').includes(query) ||
         `${course.code} ${course.title}`.toLocaleLowerCase('vi').includes(query);
+    }).sort((left, right) => {
+      if (left.is_open !== right.is_open) return left.is_open ? -1 : 1;
+      if (left.review_available !== right.review_available) return left.review_available ? 1 : -1;
+      return new Date(right.starts_at || 0) - new Date(left.starts_at || 0);
     });
     if (!surveys.length) {
       const empty = document.createElement('p');

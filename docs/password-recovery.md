@@ -33,9 +33,9 @@ nhắn, OTP, thông tin xác thực hoặc token.
 - Tài khoản sinh viên hoặc giảng viên phải đang hoạt động.
 - Tài khoản phải có số điện thoại quốc tế hợp lệ (định dạng E.164, bắt đầu
   bằng `+`) và số điện thoại đó đã được xác minh.
-- Sinh viên xác minh bằng mã số sinh viên và mã lớp đang ghi danh.
-- Giảng viên xác minh bằng họ tên và khoa/bộ môn trong hồ sơ. Email có thể
-  được cung cấp để hỗ trợ trường hợp quên email đăng nhập.
+- Sinh viên xác minh bằng email đăng nhập và số điện thoại đã xác minh.
+- Giảng viên xác minh bằng họ tên, khoa/bộ môn và email đăng nhập trong hồ sơ.
+- Email đăng nhập là bắt buộc cho cả luồng lấy lại mật khẩu và đổi mật khẩu.
 - Sau khi xác minh OTP, người dùng có thể xem email và một số thông tin hồ sơ
   đã lưu hoặc tiếp tục đặt lại mật khẩu.
 - Mật khẩu mới của sinh viên/giảng viên dài từ 8 đến 20 ký tự. Mật khẩu quản

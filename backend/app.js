@@ -42,7 +42,13 @@ app.use(express.json({ limit: '100kb' }));
 app.use(cookieParser());
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, '..', 'index.html')));
 for (const directory of ['assets', 'css', 'js', 'main']) {
-  app.use(`/${directory}`, express.static(path.join(__dirname, '..', directory)));
+  app.use(`/${directory}`, express.static(path.join(__dirname, '..', directory), {
+    etag: false,
+    maxAge: 0,
+    setHeaders(res) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    }
+  }));
 }
 
 app.use('/api', (req, res, next) => {

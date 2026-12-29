@@ -23,6 +23,7 @@ const courseSurveyScheduleVersion = '015-course-survey-schedule';
 const singleMajorPerCourseVersion = '016-single-major-per-course';
 const studentResponseArchiveVersion = '017-student-response-archive';
 const surveyQuestionSetVersion = '018-survey-question-set';
+const passwordRequestVersion = '019-password-requests';
 const avatarStorageDirectory = path.resolve(
   process.env.AVATAR_STORAGE_DIR || path.join(__dirname, '..', '..', 'uploads', 'avatars')
 );
@@ -39,6 +40,35 @@ async function migrate() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
     );
     let applied = false;
+    const [passwordRequestRows] = await connection.execute(
+      'SELECT version FROM schema_migrations WHERE version = ?',
+      [passwordRequestVersion]
+    );
+    if (!passwordRequestRows.length) {
+      await connection.query(
+        `CREATE TABLE IF NOT EXISTS password_requests (
+          id CHAR(24) NOT NULL PRIMARY KEY,
+          email VARCHAR(255) NOT NULL,
+          purpose ENUM('recover', 'change') NOT NULL,
+          requested_password_encrypted VARCHAR(1000) NULL,
+          status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+          user_id CHAR(24) NULL,
+          reviewed_by CHAR(24) NULL,
+          reviewed_at DATETIME(3) NULL,
+          created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+          updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+          INDEX idx_password_requests_status_created (status, created_at),
+          INDEX idx_password_requests_email (email),
+          CONSTRAINT fk_password_requests_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+          CONSTRAINT fk_password_requests_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+      );
+      await connection.execute(
+        'INSERT INTO schema_migrations (version) VALUES (?)',
+        [passwordRequestVersion]
+      );
+      applied = true;
+    }
     const [initialRows] = await connection.execute(
       'SELECT version FROM schema_migrations WHERE version = ?',
       [initialVersion]

@@ -15,6 +15,7 @@ const { activeQuestionFilter } = require('../utils/survey-questions');
 const { summarizeSurveyResponses } = require('../utils/survey-review');
 const { isSurveyOpen, isSurveyReviewAvailable } = require('../utils/survey-status');
 const { isValidCourseSurveySchedule } = require('../utils/course-survey-schedule');
+const { decryptPassword, randomPassword } = require('../services/password-recovery');
 const { pool } = require('../config/mysql');
 const { TVU_MAJOR_SOURCE_URL, fetchTvuUndergraduateMajors } = require('../services/tvu-catalog');
 
@@ -22,7 +23,10 @@ const router = express.Router();
 router.use(authenticate);
 const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i);
 const accountIdSchema = z.string().regex(/^(?:[a-f\d]{24}|[0-9]{9})$/i);
-const institutionalCodeSchema = z.string().trim().regex(/^\d{1,20}$/);
+const institutionalCodeSchema = z.union([
+  z.string().trim().regex(/^\d{1,20}$/),
+  z.literal('')
+]).optional().default('');
 const nameSchema = z.string().trim().min(1).max(150);
 const resources = {
   lecturers: { model: models.Lecturer, fields: ['full_name', 'department', 'email'] },
@@ -1514,7 +1518,7 @@ router.post('/admin/:resource', requireRole('admin'), async (req, res, next) => 
         class_name: z.string().trim().max(150).optional().default(''),
         academic_year: z.string().trim().max(20).optional().default('')
       }).strict().safeParse(req.body);
-      if (!parsed.success) return badRequest(res, 'Thông tin tài khoản không hợp lệ; mã số phải gồm tối đa 20 chữ số và mật khẩu từ 8 đến 20 ký tự.');
+      if (!parsed.success) return badRequest(res, 'Thông tin tài khoản không hợp lệ; mật khẩu phải từ 8 đến 20 ký tự.');
       const email = normalizeEmail(parsed.data.email);
       submittedEmail = email;
       submittedInstitutionalCode = parsed.data.institutional_code;
@@ -1538,7 +1542,7 @@ router.post('/admin/:resource', requireRole('admin'), async (req, res, next) => 
             outcome = { duplicate: true };
             return;
           }
-          if (await models.User.findOne({
+          if (parsed.data.institutional_code && await models.User.findOne({
             role: parsed.data.role,
             institutional_code: parsed.data.institutional_code
           }).session(session)) {
@@ -1592,7 +1596,7 @@ router.post('/admin/:resource', requireRole('admin'), async (req, res, next) => 
             full_name: parsed.data.full_name,
             department: parsed.data.department,
             email,
-            institutional_code: parsed.data.institutional_code,
+            institutional_code: parsed.data.institutional_code || null,
             password_hash: await bcrypt.hash(parsed.data.password, 12),
             role: parsed.data.role,
             lecturer_id: lecturer?._id || null
@@ -1762,9 +1766,9 @@ router.put('/admin/student-users/:id', requireRole('admin'), async (req, res, ne
         outcome = { status: 404, error: 'Không tìm thấy sinh viên.' };
         return;
       }
-      const duplicateCode = await models.User.findOne({
+      const duplicateCode = parsed.data.institutional_code ? await models.User.findOne({
         role: 'student', institutional_code: parsed.data.institutional_code
-      }).session(session);
+      }).session(session) : null;
       if (duplicateCode && String(duplicateCode._id) !== id) {
         outcome = { status: 409, error: 'Mã số sinh viên đã được sử dụng.' };
         return;
@@ -1784,7 +1788,7 @@ router.put('/admin/student-users/:id', requireRole('admin'), async (req, res, ne
       const { class_id: classId, ...studentFields } = parsed.data;
       const result = await models.User.updateOne(
         { _id: id, role: 'student' },
-        { $set: { ...studentFields, email } },
+        { $set: { ...studentFields, institutional_code: studentFields.institutional_code || null, email } },
         { session }
       );
       if (!result.matchedCount) {
@@ -1855,9 +1859,9 @@ router.put('/admin/lecturer-users/:id', requireRole('admin'), async (req, res, n
         outcome = { status: 409, error: 'Tài khoản đã có trên hệ thống' };
         return;
       }
-      const duplicateCode = await models.User.findOne({
+      const duplicateCode = parsed.data.institutional_code ? await models.User.findOne({
         role: 'lecturer', institutional_code: parsed.data.institutional_code
-      }).session(session);
+      }).session(session) : null;
       if (duplicateCode && String(duplicateCode._id) !== id) {
         outcome = { status: 409, error: 'Mã số giảng viên đã được sử dụng.' };
         return;
@@ -2004,10 +2008,10 @@ router.put('/admin/users/:id', requireRole('admin'), async (req, res, next) => {
         outcome = { status: 409, error: 'Tài khoản đã có trên hệ thống' };
         return;
       }
-      const duplicateCode = await models.User.findOne({
+      const duplicateCode = parsed.data.institutional_code ? await models.User.findOne({
         role: parsed.data.role,
         institutional_code: parsed.data.institutional_code
-      }).session(session);
+      }).session(session) : null;
       if (duplicateCode && String(duplicateCode._id) !== id) {
         outcome = { status: 409, error: 'Mã số này đã được dùng cho vai trò đã chọn.' };
         return;
@@ -2050,7 +2054,7 @@ router.put('/admin/users/:id', requireRole('admin'), async (req, res, next) => {
         full_name: parsed.data.full_name,
         department: parsed.data.department,
         email,
-        institutional_code: parsed.data.institutional_code,
+        institutional_code: parsed.data.institutional_code || null,
         role: parsed.data.role,
         lecturer_id: lecturerId
       };
@@ -2355,6 +2359,82 @@ router.get('/admin/surveys/list', requireRole('admin'), async (req, res, next) =
       lecturer_name: period.assignment_id?.lecturer_id?.full_name || '',
       lecturer_code: lecturerCodeById.get(String(period.assignment_id?.lecturer_id?._id || '')) || ''
     })) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/admin/password-requests/list', requireRole('admin'), async (req, res, next) => {
+  try {
+    const requests = await models.PasswordRequest.find()
+      .sort({ createdAt: -1 })
+      .lean();
+    return res.json({
+      items: requests.map((request) => ({
+        id: String(request._id),
+        email: request.email,
+        purpose: request.purpose,
+        status: request.status,
+        created_at: request.createdAt,
+        reviewed_at: request.reviewedAt,
+        user_id: request.user_id ? String(request.user_id) : ''
+      }))
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put('/admin/password-requests/:id/approve', requireRole('admin'), async (req, res, next) => {
+  const id = asId(req.params.id);
+  if (!id) return badRequest(res, 'Mã yêu cầu không hợp lệ.');
+  try {
+    const request = await models.PasswordRequest.findById(id);
+    if (!request) return res.status(404).json({ error: 'Không tìm thấy yêu cầu.' });
+    if (request.status !== 'pending') return res.status(409).json({ error: 'Yêu cầu đã được xử lý.' });
+    const user = await models.User.findOne({
+      email: request.email,
+      role: { $in: ['student', 'lecturer'] },
+      is_active: true
+    }).select('_id');
+    if (!user) return res.status(404).json({ error: 'Không tìm thấy tài khoản đang hoạt động.' });
+    const password = request.purpose === 'recover'
+      ? randomPassword()
+      : decryptPassword(request.requested_password_encrypted, process.env.JWT_SECRET);
+    const passwordHash = await bcrypt.hash(password, 12);
+    const update = await models.User.updateOne({
+      _id: user._id,
+      is_active: true
+    }, {
+      $set: { password_hash: passwordHash },
+      $inc: { auth_version: 1 }
+    }, { runValidators: true });
+    if (!update.matchedCount) return res.status(404).json({ error: 'Không thể cập nhật tài khoản.' });
+    request.status = 'approved';
+    request.user_id = user._id;
+    request.reviewed_by = req.user.id;
+    request.reviewed_at = new Date();
+    request.requested_password_encrypted = null;
+    await request.save();
+    return res.json({ message: 'Đã duyệt yêu cầu và cập nhật mật khẩu.' });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put('/admin/password-requests/:id/reject', requireRole('admin'), async (req, res, next) => {
+  const id = asId(req.params.id);
+  if (!id) return badRequest(res, 'Mã yêu cầu không hợp lệ.');
+  try {
+    const request = await models.PasswordRequest.findById(id);
+    if (!request) return res.status(404).json({ error: 'Không tìm thấy yêu cầu.' });
+    if (request.status !== 'pending') return res.status(409).json({ error: 'Yêu cầu đã được xử lý.' });
+    request.status = 'rejected';
+    request.reviewed_by = req.user.id;
+    request.reviewed_at = new Date();
+    request.requested_password_encrypted = null;
+    await request.save();
+    return res.json({ message: 'Đã từ chối yêu cầu.' });
   } catch (error) {
     return next(error);
   }
