@@ -163,7 +163,7 @@ router.get('/surveys', async (req, res, next) => {
       .lean();
     const surveys = await models.SurveyPeriod.find({
       assignment_id: { $in: assignments.map((assignment) => assignment._id) }
-    }).select('_id assignment_id title status starts_at ends_at').sort({ starts_at: -1 }).lean();
+    }).select('_id assignment_id title status starts_at ends_at continuous_assignment_id').sort({ starts_at: -1 }).lean();
     return res.json({
       surveys: surveys.map((survey) => ({
         id: String(survey._id),
@@ -171,7 +171,8 @@ router.get('/surveys', async (req, res, next) => {
         title: survey.title,
         status: survey.status,
         startsAt: survey.starts_at,
-        endsAt: survey.ends_at
+        endsAt: survey.ends_at,
+        continuous: Boolean(survey.continuous_assignment_id)
       }))
     });
   } catch (error) {
@@ -229,10 +230,15 @@ router.patch('/questions/:id/status', async (req, res, next) => {
     if (!question) return res.status(404).json({ error: 'Không tìm thấy câu hỏi thuộc quyền quản lý của bạn.' });
     const liveSurveyFilter = {
       assignment_id: question.assignment_id,
-      status: 'open'
+      status: { $ne: 'closed' },
+      starts_at: { $lte: new Date() },
+      ends_at: { $gte: new Date() }
     };
     if (question.survey_id) liveSurveyFilter._id = question.survey_id;
-    else liveSurveyFilter.starts_at = { $gte: question.createdAt };
+    else liveSurveyFilter.starts_at = {
+      $gte: question.createdAt,
+      $lte: new Date()
+    };
     if (await models.SurveyPeriod.exists(liveSurveyFilter)) {
       return res.status(409).json({ error: 'Không thể thay đổi câu hỏi khi đợt đánh giá đang mở.' });
     }
@@ -324,10 +330,15 @@ function serializeLecturerQuestion(question) {
 async function lecturerQuestionHasOpenSurvey(question) {
   const liveSurveyFilter = {
     assignment_id: question.assignment_id,
-    status: 'open'
+    status: { $ne: 'closed' },
+    starts_at: { $lte: new Date() },
+    ends_at: { $gte: new Date() }
   };
   if (question.survey_id) liveSurveyFilter._id = question.survey_id;
-  else liveSurveyFilter.starts_at = { $gte: question.createdAt };
+  else liveSurveyFilter.starts_at = {
+    $gte: question.createdAt,
+    $lte: new Date()
+  };
   return models.SurveyPeriod.exists(liveSurveyFilter);
 }
 

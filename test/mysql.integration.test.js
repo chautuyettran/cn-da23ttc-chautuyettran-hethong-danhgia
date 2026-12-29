@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs/promises');
 const path = require('path');
 
-test('MySQL-backed API persistence, authorization, evaluation limits, and anonymity', {
+test('MySQL-backed API persistence, authorization, evaluation limits, and private review', {
   skip: process.env.MYSQL_INTEGRATION_TESTS !== 'true'
     ? 'Set MYSQL_INTEGRATION_TESTS=true and use a dedicated *_test database.'
     : false
@@ -12,12 +12,12 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     throw new Error('Integration tests refuse to run unless MYSQL_DATABASE ends in _test.');
   }
   const bcrypt = require('bcryptjs');
-  const { connectDatabase, closePool } = require('../backend/config/mysql');
+  const { connectDatabase, closePool, pool } = require('../backend/config/mysql');
   const { migrate } = require('../backend/scripts/migrate-mysql');
   const models = require('../backend/models');
   const { app } = require('../backend/app');
   const created = {
-    users: [], lecturers: [], courses: [], classes: [], assignments: [], questions: [],
+    users: [], lecturers: [], courses: [], courseQuestions: [], majors: [], classes: [], assignments: [], questions: [],
     lecturerQuestions: [], surveys: [], enrollments: []
   };
   let server;
@@ -38,6 +38,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
       if (error.code !== 'ENOENT') throw error;
     }
     if (created.surveys.length) {
+      await models.StudentResponseArchive.deleteMany({ survey_id: { $in: created.surveys } });
       await Promise.all([
         models.Evaluation.deleteMany({ survey_id: { $in: created.surveys } }),
         models.SubmissionRecord.deleteMany({ survey_id: { $in: created.surveys } }),
@@ -51,8 +52,23 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     if (created.enrollments.length) {
       await models.Enrollment.deleteMany({ _id: { $in: created.enrollments } });
     }
+    if (created.courseQuestions.length) {
+      await models.CourseQuestion.deleteMany({ _id: { $in: created.courseQuestions } });
+    }
     if (created.users.length) {
       await models.Enrollment.deleteMany({ student_id: { $in: created.users } });
+    }
+    if (created.courses.length || created.majors.length) {
+      const linkedCourseFilter = created.courses.length
+        ? `course_id IN (${created.courses.map(() => '?').join(', ')})`
+        : '';
+      const linkedMajorFilter = created.majors.length
+        ? `major_id IN (${created.majors.map(() => '?').join(', ')})`
+        : '';
+      await pool.execute(
+        `DELETE FROM course_majors WHERE ${[linkedCourseFilter, linkedMajorFilter].filter(Boolean).join(' OR ')}`,
+        [...created.courses, ...created.majors]
+      );
     }
     const removals = [
       ['LecturerQuestion', created.lecturerQuestions],
@@ -61,6 +77,7 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
       ['SurveyQuestion', created.questions],
       ['ClassSection', created.classes],
       ['Course', created.courses],
+      ['Major', created.majors],
       ['User', created.users],
       ['Lecturer', created.lecturers]
     ];
@@ -269,6 +286,28 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
       academic_year: '2026-2027', semester: 'Integration'
     });
     created.assignments.push(sharedCourseAssignment._id);
+    const integrationMajor = await models.Major.create({
+      code: `INT-${token}`.slice(0, 30), title: 'Integration', is_active: true
+    });
+    created.majors.push(integrationMajor._id);
+    const previewCourse = await models.Course.create({
+      code: `IP-${token}`.slice(0, 30), title: `Preview integration course ${token}`,
+      lecturer_id: lecturer._id
+    });
+    created.courses.push(previewCourse._id);
+    const previewQuestion = await models.CourseQuestion.create({
+      course_id: previewCourse._id, text: `Preview question ${token}`,
+      target_type: 'course', question_type: 'likert', is_required: true, is_active: true
+    });
+    created.courseQuestions.push(previewQuestion._id);
+    await pool.query(
+      'INSERT INTO course_majors (course_id, major_id) VALUES ?',
+      [[
+        [course._id, integrationMajor._id],
+        [otherCourse._id, integrationMajor._id],
+        [previewCourse._id, integrationMajor._id]
+      ]]
+    );
     const question = await models.SurveyQuestion.create({
       text: 'Integration test question?', category: 'Integration', question_type: 'text'
     });
@@ -295,11 +334,22 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
       status: 'closed', questions: []
     });
     created.surveys.push(sharedCourseSurvey._id);
+    const continuousPeriod = await models.SurveyPeriod.create({
+      assignment_id: continuousAssignment._id,
+      continuous_assignment_id: continuousAssignment._id,
+      title: `Continuous survey ${token}`,
+      starts_at: new Date(Date.now() - 60_000),
+      ends_at: new Date('9999-12-31T23:59:59.999Z'),
+      status: 'open',
+      questions: []
+    });
+    created.surveys.push(continuousPeriod._id);
     const enrollment = await models.Enrollment.create({ class_id: section._id, student_id: student._id });
     created.enrollments.push(enrollment._id);
 
     const adminCookie = await login(admin.email);
     const lecturerCookie = await login(lecturerUser.email);
+    const otherLecturerCookie = await login(otherLecturerUser.email);
     const studentCookie = await login(student.email);
     const outsiderCookie = await login(outsider.email);
     const courseCatalog = await request('/api/admin/courses', { cookie: adminCookie });
@@ -707,11 +757,135 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     assert.ok(available.data.surveys.some((item) => item.id === String(survey._id)));
     const continuousSurvey = available.data.surveys.find((item) =>
       item.continuous && item.course_title === otherCourse.title);
-    assert.ok(continuousSurvey, 'enrolled students should receive an automatically opened survey');
-    created.surveys.push(continuousSurvey.id);
+    assert.ok(continuousSurvey, 'students should see every survey for their major');
+    const simultaneousSurvey = await request('/api/admin/surveys', {
+      cookie: adminCookie, method: 'POST',
+      body: {
+        assignment_id: String(continuousAssignment._id),
+        title: `Simultaneous survey ${token}`,
+        starts_at: new Date(Date.now() - 60_000).toISOString(),
+        ends_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+        status: 'draft'
+      }
+    });
+    assert.equal(simultaneousSurvey.response.status, 201, JSON.stringify(simultaneousSurvey.data));
+    created.surveys.push(simultaneousSurvey.data.id);
     const availableAgain = await request('/api/surveys/available', { cookie: studentCookie });
-    assert.equal(availableAgain.data.surveys.filter((item) =>
-      item.continuous && item.course_title === otherCourse.title).length, 1);
+    const concurrentlyAvailable = availableAgain.data.surveys.filter((item) =>
+      item.course_id === String(otherCourse._id));
+    assert.ok(concurrentlyAvailable.some((item) => item.continuous));
+    assert.ok(concurrentlyAvailable.some((item) => item.id === simultaneousSurvey.data.id));
+    const [questionSetRows] = await pool.execute(
+      'SELECT id FROM question_sets WHERE is_active = TRUE ORDER BY title LIMIT 1'
+    );
+    assert.ok(questionSetRows.length);
+    const appliedQuestionSetId = String(questionSetRows[0].id);
+    const [appliedQuestionRows] = await pool.execute(
+      `SELECT bank_question_id FROM question_set_questions
+       WHERE question_set_id = ? ORDER BY position`,
+      [appliedQuestionSetId]
+    );
+    const [courseQuestionSetBefore] = await pool.execute(
+      'SELECT question_set_id FROM course_question_sets WHERE course_id = ?',
+      [otherCourse._id]
+    );
+    const majorSurvey = await request('/api/admin/surveys', {
+      cookie: adminCookie, method: 'POST',
+      body: {
+        assignment_id: String(sharedCourseAssignment._id),
+        question_set_id: appliedQuestionSetId,
+        title: `Major-wide survey ${token}`,
+        starts_at: new Date(Date.now() - 60_000).toISOString(),
+        ends_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+        status: 'open'
+      }
+    });
+    assert.equal(majorSurvey.response.status, 201, JSON.stringify(majorSurvey.data));
+    created.surveys.push(majorSurvey.data.id);
+    const nextMajorSurvey = await request('/api/admin/surveys', {
+      cookie: adminCookie, method: 'POST',
+      body: {
+        assignment_id: String(sharedCourseAssignment._id),
+        question_set_id: appliedQuestionSetId,
+        starts_at: new Date(Date.now() - 60_000).toISOString(),
+        ends_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+        status: 'draft'
+      }
+    });
+    assert.equal(nextMajorSurvey.response.status, 201, JSON.stringify(nextMajorSurvey.data));
+    created.surveys.push(nextMajorSurvey.data.id);
+    const [sourcePeriod, nextPeriod] = await Promise.all([
+      models.SurveyPeriod.findById(majorSurvey.data.id).lean(),
+      models.SurveyPeriod.findById(nextMajorSurvey.data.id).lean()
+    ]);
+    assert.notEqual(String(sourcePeriod._id), String(nextPeriod._id));
+    assert.equal(String(sourcePeriod.assignment_id), String(nextPeriod.assignment_id));
+    assert.equal(String(sourcePeriod.question_set_id), appliedQuestionSetId);
+    assert.equal(String(nextPeriod.question_set_id), appliedQuestionSetId);
+    assert.ok(nextPeriod.title.includes(otherCourse.title));
+    assert.ok(nextPeriod.title.includes('2026-2027'));
+    assert.deepEqual(nextPeriod.questions, []);
+    const [courseQuestionSetAfter] = await pool.execute(
+      'SELECT question_set_id FROM course_question_sets WHERE course_id = ?',
+      [otherCourse._id]
+    );
+    assert.deepEqual(
+      courseQuestionSetAfter.map((row) => String(row.question_set_id)),
+      courseQuestionSetBefore.map((row) => String(row.question_set_id))
+    );
+    const studentCatalog = await request('/api/student/catalog', { cookie: studentCookie });
+    assert.equal(studentCatalog.response.status, 200, JSON.stringify(studentCatalog.data));
+    assert.equal(studentCatalog.data.major.title, 'Integration');
+    assert.ok(studentCatalog.data.courses.some((item) => item.id === String(course._id)));
+    assert.ok(studentCatalog.data.courses.some((item) => item.id === String(otherCourse._id)));
+    const previewCourseResult = studentCatalog.data.courses.find((item) =>
+      item.id === String(previewCourse._id));
+    assert.ok(previewCourseResult);
+    assert.ok(previewCourseResult.preview_questions.some((item) => item.id === String(previewQuestion._id)));
+    assert.ok(studentCatalog.data.surveys.some((item) => item.id === String(sharedCourseSurvey._id) &&
+      item.is_open === false && item.can_submit === false));
+    assert.ok(studentCatalog.data.surveys.some((item) => item.id === majorSurvey.data.id &&
+      item.is_open === true && item.can_submit === true));
+    assert.ok(studentCatalog.data.surveys.some((item) => item.id === nextMajorSurvey.data.id &&
+      item.is_open === true && item.can_submit === true));
+    const closedPreview = await request(`/api/surveys/${sharedCourseSurvey._id}`, {
+      cookie: studentCookie
+    });
+    assert.equal(closedPreview.response.status, 200, JSON.stringify(closedPreview.data));
+    assert.equal(closedPreview.data.survey.can_submit, false);
+    const nonEnrolledSurvey = await request(`/api/surveys/${majorSurvey.data.id}`, {
+      cookie: studentCookie
+    });
+    assert.equal(nonEnrolledSurvey.response.status, 200, JSON.stringify(nonEnrolledSurvey.data));
+    const appliedQuestionIds = new Set(appliedQuestionRows.map((row) => String(row.bank_question_id)));
+    const returnedQuestionIds = new Set(nonEnrolledSurvey.data.questions.map((question) => question.id));
+    assert.ok([...appliedQuestionIds].every((questionId) => returnedQuestionIds.has(questionId)));
+    const nonEnrolledAnswers = nonEnrolledSurvey.data.questions.map((item) =>
+      item.question_type === 'text'
+        ? { questionId: item.id, responseText: 'Phản hồi theo đúng chuyên ngành.' }
+        : { questionId: item.id, score: 4 });
+    const nonEnrolledSubmission = await request(`/api/surveys/${majorSurvey.data.id}/submit`, {
+      cookie: studentCookie, method: 'POST', body: { answers: nonEnrolledAnswers }
+    });
+    assert.equal(nonEnrolledSubmission.response.status, 201, JSON.stringify(nonEnrolledSubmission.data));
+    const archivedMajorResponse = await models.StudentResponseArchive.findOne({
+      survey_id: majorSurvey.data.id, student_id: student._id
+    }).lean();
+    assert.ok(archivedMajorResponse);
+    assert.equal(archivedMajorResponse.answers.length, nonEnrolledAnswers.length);
+    const closeScheduledSurvey = await request(`/api/admin/surveys/${majorSurvey.data.id}/status`, {
+      cookie: adminCookie, method: 'PUT', body: { status: 'closed' }
+    });
+    assert.equal(closeScheduledSurvey.response.status, 200, JSON.stringify(closeScheduledSurvey.data));
+    const closedStudentCatalog = await request('/api/student/catalog', { cookie: studentCookie });
+    assert.ok(closedStudentCatalog.data.surveys.some((item) =>
+      item.id === majorSurvey.data.id && item.is_open === false && item.can_submit === false));
+    assert.equal((await request(`/api/surveys/${majorSurvey.data.id}`, {
+      cookie: otherLecturerCookie
+    })).response.status, 403);
+    assert.equal((await request(`/api/surveys/${majorSurvey.data.id}`, {
+      cookie: outsiderCookie
+    })).response.status, 404);
     assert.equal((await request(`/api/surveys/${continuousSurvey.id}`, {
       cookie: outsiderCookie
     })).response.status, 404);
@@ -741,7 +915,38 @@ test('MySQL-backed API persistence, authorization, evaluation limits, and anonym
     const closeContinuousSurvey = await request(`/api/admin/surveys/${continuousSurvey.id}/status`, {
       cookie: adminCookie, method: 'PUT', body: { status: 'closed' }
     });
-    assert.equal(closeContinuousSurvey.response.status, 409);
+    assert.equal(closeContinuousSurvey.response.status, 200);
+    const closedContinuousPreview = await request(`/api/surveys/${continuousSurvey.id}`, {
+      cookie: studentCookie
+    });
+    assert.equal(closedContinuousPreview.response.status, 200, JSON.stringify(closedContinuousPreview.data));
+    assert.equal(closedContinuousPreview.data.survey.status, 'closed');
+    assert.equal(closedContinuousPreview.data.survey.can_submit, false);
+    assert.equal(closedContinuousPreview.data.survey.review_available, true);
+    assert.equal(closedContinuousPreview.data.review.personalResponseUnavailable, false);
+    assert.equal(closedContinuousPreview.data.review.personalResponse.answers.length,
+      continuousAnswers.length);
+    assert.equal(
+      closedContinuousPreview.data.review.results.responses >=
+        closedContinuousPreview.data.review.results.minimumResponses,
+      !closedContinuousPreview.data.review.results.suppressed
+    );
+    const reopenContinuousSurvey = await request(`/api/admin/surveys/${continuousSurvey.id}/status`, {
+      cookie: adminCookie, method: 'PUT', body: { status: 'open' }
+    });
+    assert.equal(reopenContinuousSurvey.response.status, 200);
+    const openStudentCatalog = await request('/api/student/catalog', { cookie: studentCookie });
+    const reopenedStudentSurvey = openStudentCatalog.data.surveys.find((item) =>
+      item.id === continuousSurvey.id);
+    assert.ok(reopenedStudentSurvey);
+    assert.equal(reopenedStudentSurvey.is_open, true);
+    const openLecturerSurveys = await request('/api/lecturer/surveys', {
+      cookie: otherLecturerCookie
+    });
+    const reopenedLecturerSurvey = openLecturerSurveys.data.surveys.find((item) =>
+      item.id === continuousSurvey.id);
+    assert.ok(reopenedLecturerSurvey);
+    assert.equal(reopenedLecturerSurvey.status, 'open');
     const eligibleSurvey = await request(`/api/surveys/${survey._id}`, { cookie: studentCookie });
     assert.equal(eligibleSurvey.response.status, 200);
     assert.equal(eligibleSurvey.data.survey.id, String(survey._id));

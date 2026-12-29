@@ -14,6 +14,20 @@ const definitions = {
   },
   Lecturer: { table: 'lecturers', ref: { user_id: 'User' } },
   Course: { table: 'courses', ref: { lecturer_id: 'Lecturer' } },
+  Major: { table: 'majors', boolean: ['is_active'] },
+  QuestionBank: {
+    table: 'question_bank',
+    boolean: ['is_active', 'is_required']
+  },
+  QuestionSet: {
+    table: 'question_sets',
+    boolean: ['is_active']
+  },
+  CourseQuestion: {
+    table: 'course_questions',
+    boolean: ['is_active', 'is_required'],
+    ref: { course_id: 'Course', bank_question_id: 'QuestionBank' },
+  },
   Class: { table: 'classes', ref: { course_id: 'Course' } },
   TeachingAssignment: {
     table: 'teaching_assignments',
@@ -23,7 +37,7 @@ const definitions = {
   SurveyPeriod: {
     table: 'survey_periods',
     json: ['questions'],
-    ref: { assignment_id: 'TeachingAssignment' },
+    ref: { assignment_id: 'TeachingAssignment', question_set_id: 'QuestionSet' },
   },
   LecturerQuestion: {
     table: 'lecturer_questions',
@@ -50,6 +64,15 @@ const definitions = {
     },
   },
   SubmissionRecord: { table: 'submission_records' },
+  StudentResponseArchive: {
+    table: 'student_response_archives',
+    json: ['answers'],
+    ref: {
+      survey_id: 'SurveyPeriod',
+      student_id: 'User',
+      evaluation_id: 'Evaluation',
+    },
+  },
   EvaluationPolicy: { table: 'evaluation_policies', boolean: ['allow_revisions'] },
   RecoveryChallenge: { table: 'password_recovery_challenges' },
   RecoveryThrottle: { table: 'password_recovery_limits' },

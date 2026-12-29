@@ -2,8 +2,9 @@
   const lecturerStats = document.getElementById('lecturer-stats');
   if (!lecturerStats) return;
 
-  const state = { assignments: [], surveys: [], questions: [], sharedQuestions: [], charts: {} };
+  const state = { assignments: [], surveys: [], charts: {} };
   const palette = ['#174a7e', '#2b8a70', '#e6a23c', '#a14f76', '#6574cd', '#4d9fbd'];
+  let surveyRefreshInProgress = false;
 
   async function init() {
     try {
@@ -13,11 +14,11 @@
         return;
       }
       document.getElementById('lecturer-name').textContent = user.name || user.email;
-      await Promise.all([loadAssignments(), loadSurveys()]);
-      await loadSharedQuestions().catch(showError);
-      populateFilters();
       bindEvents();
-      await Promise.all([loadAnalytics(), loadCourseAverages(), loadQuestions()]);
+      await Promise.all([loadAssignments(), loadSurveys()]);
+      populateFilters();
+      renderSurveys();
+      await Promise.all([loadAnalytics(), loadCourseAverages()]);
     } catch (error) {
       if (error.status === 401 || error.status === 403) {
         window.location.replace('/main/login.html');
@@ -41,12 +42,6 @@
     state.surveys = result.surveys;
   }
 
-  async function loadSharedQuestions() {
-    const result = await App.api('/api/lecturer/shared-questions');
-    state.sharedQuestions = result.questions;
-    renderSharedQuestions();
-  }
-
   function addOption(select, value, label) {
     const option = document.createElement('option');
     option.value = value;
@@ -57,59 +52,185 @@
   function populateFilters() {
     const courses = [...new Map(state.assignments.map((item) => [item.courseId, item])).values()];
     const courseFilter = document.getElementById('filter-course');
-    const assignmentFilter = document.getElementById('question-filter-assignment');
-    const assignmentInput = document.getElementById('question-assignment');
     for (const assignment of courses) {
       const label = `${assignment.courseCode} - ${assignment.courseName}`;
       addOption(courseFilter, assignment.courseId, label);
-      addOption(assignmentFilter, assignment.courseId, label);
     }
-    for (const assignment of state.assignments) {
-      addOption(assignmentInput, assignment.assignmentId, `${assignment.courseCode} - ${assignment.courseName} (${assignment.className})`);
-    }
-    for (const survey of state.surveys) {
-      const label = `${survey.title}${survey.status === 'draft' ? ' (bản nháp)' : ''}`;
-      addOption(document.getElementById('filter-survey'), survey.id, label);
-      if (survey.status === 'draft') addOption(document.getElementById('question-survey'), survey.id, label);
-    }
+    populateSurveyFilters();
     const years = [...new Set(state.assignments.map((item) => item.academicYear).filter(Boolean))];
     const semesters = [...new Set(state.assignments.map((item) => item.semester).filter(Boolean))];
     years.sort((a, b) => b.localeCompare(a)).forEach((value) => addOption(document.getElementById('filter-year'), value, value));
     semesters.sort().forEach((value) => addOption(document.getElementById('filter-semester'), value, value));
   }
 
+  function populateSurveyFilters() {
+    const surveyFilter = document.getElementById('filter-survey');
+    const selectedSurveyId = surveyFilter.value;
+    surveyFilter.replaceChildren(new Option('Tất cả đợt đánh giá', ''));
+    for (const survey of state.surveys) {
+      const assignment = state.assignments.find((entry) => entry.assignmentId === survey.assignmentId);
+      const course = assignment
+        ? `${assignment.courseCode} · ${assignment.courseName} (${assignment.className}, ${assignment.academicYear}, ${assignment.semester})`
+        : 'Phân công của bạn';
+      const label = `${survey.title} · ${course} · ${surveyStatusLabel(survey)}`;
+      addOption(surveyFilter, survey.id, label);
+    }
+    if ([...surveyFilter.options].some((option) => option.value === selectedSurveyId)) {
+      surveyFilter.value = selectedSurveyId;
+    }
+  }
+
+  function renderSurveys() {
+    const list = document.getElementById('lecturer-survey-list');
+    const summary = document.getElementById('lecturer-survey-summary');
+    list.replaceChildren();
+    const openCount = state.surveys.filter(surveyIsOpen).length;
+    const assignmentsWithoutSurveys = state.assignments.filter((assignment) =>
+      !state.surveys.some((survey) => survey.assignmentId === assignment.assignmentId));
+    summary.textContent = `${state.assignments.length} phân công · ${state.surveys.length} khảo sát · ${openCount} đang mở.`;
+    if (!state.assignments.length) {
+      const empty = document.createElement('div');
+      empty.className = 'col-12';
+      empty.textContent = 'Chưa có học phần nào được phân công cho bạn.';
+      list.append(empty);
+      return;
+    }
+
+    for (const survey of state.surveys) {
+      const assignment = state.assignments.find((entry) => entry.assignmentId === survey.assignmentId);
+      const column = document.createElement('div');
+      column.className = 'col-md-6 col-xl-4';
+      const card = document.createElement('article');
+      card.className = 'panel h-100';
+      const heading = document.createElement('div');
+      heading.className = 'd-flex justify-content-between align-items-start gap-2';
+      const title = document.createElement('h3');
+      title.className = 'h6 mb-2';
+      title.textContent = survey.title;
+      const badge = document.createElement('span');
+      badge.className = `badge ${surveyBadgeClass(survey)}`;
+      badge.textContent = surveyStatusLabel(survey);
+      heading.append(title, badge);
+      const details = document.createElement('p');
+      details.className = 'small text-secondary mb-2';
+      details.textContent = assignment
+        ? `${assignment.courseCode} · ${assignment.courseName} · ${assignment.className} · ${assignment.academicYear} / ${assignment.semester}`
+        : 'Phân công giảng dạy của bạn';
+      const dates = document.createElement('p');
+      dates.className = 'small text-secondary mb-0';
+      dates.textContent = survey.continuous
+        ? `Khảo sát liên tục · bắt đầu ${formatSurveyDate(survey.startsAt)}`
+        : `${formatSurveyDate(survey.startsAt)} – ${formatSurveyDate(survey.endsAt)}`;
+      const statusDetail = document.createElement('p');
+      statusDetail.className = 'small text-secondary mt-2 mb-0';
+      statusDetail.textContent = surveyStatusDetail(survey);
+      const resultsButton = document.createElement('button');
+      resultsButton.type = 'button';
+      resultsButton.className = 'btn btn-outline-primary btn-sm mt-3';
+      resultsButton.dataset.surveyResults = survey.id;
+      resultsButton.textContent = 'Xem kết quả tổng hợp';
+      card.append(heading, details, dates, statusDetail, resultsButton);
+      column.append(card);
+      list.append(column);
+    }
+    assignmentsWithoutSurveys.forEach((assignment) => {
+      const column = document.createElement('div');
+      column.className = 'col-md-6 col-xl-4';
+      const card = document.createElement('article');
+      card.className = 'panel h-100';
+      const heading = document.createElement('div');
+      heading.className = 'd-flex justify-content-between align-items-start gap-2';
+      const title = document.createElement('h3');
+      title.className = 'h6 mb-2';
+      title.textContent = `${assignment.courseCode} · ${assignment.courseName}`;
+      const badge = document.createElement('span');
+      badge.className = 'badge text-bg-secondary';
+      badge.textContent = 'Không mở';
+      heading.append(title, badge);
+      const details = document.createElement('p');
+      details.className = 'small text-secondary mb-2';
+      details.textContent = `${assignment.className} · ${assignment.academicYear} / ${assignment.semester}`;
+      const empty = document.createElement('p');
+      empty.className = 'small text-secondary mb-0';
+      empty.textContent = 'Chưa tạo khảo sát.';
+      card.append(heading, details, empty);
+      column.append(card);
+      list.append(column);
+    });
+  }
+
+  function surveyStatusLabel(survey) {
+    return surveyIsOpen(survey) ? 'Đang mở' : 'Không mở';
+  }
+
+  function surveyIsOpen(survey) {
+    const now = Date.now();
+    return survey.status !== 'closed' && new Date(survey.startsAt).getTime() <= now &&
+      new Date(survey.endsAt).getTime() >= now;
+  }
+
+  function surveyStatusDetail(survey) {
+    if (survey.status === 'closed') return 'Đã đóng bởi quản trị viên';
+    if (new Date(survey.startsAt).getTime() > Date.now()) return 'Chưa đến thời gian bắt đầu';
+    if (new Date(survey.endsAt).getTime() < Date.now()) return 'Đã qua thời gian kết thúc';
+    if (survey.status === 'draft') return 'Bản nháp';
+    return 'Đang nhận đánh giá';
+  }
+
+  function surveyBadgeClass(survey) {
+    return surveyIsOpen(survey) ? 'text-bg-success' : 'text-bg-secondary';
+  }
+
+  function formatSurveyDate(value) {
+    return App.formatDateTime(value);
+  }
+
   function bindEvents() {
+    const refreshSurveys = async (showBusy = false) => {
+      if (document.hidden || surveyRefreshInProgress) return;
+      surveyRefreshInProgress = true;
+      const button = document.getElementById('refresh-lecturer-surveys');
+      if (showBusy) App.setBusy(button, true, 'Đang cập nhật…');
+      try {
+        await loadSurveys();
+        populateSurveyFilters();
+        renderSurveys();
+      } catch (error) {
+        showError(error);
+      } finally {
+        if (showBusy) App.setBusy(button, false);
+        surveyRefreshInProgress = false;
+      }
+    };
+    document.getElementById('refresh-lecturer-surveys').addEventListener('click', () => refreshSurveys(true));
+    document.getElementById('lecturer-survey-list').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-survey-results]');
+      if (button) showSurveyResults(button.dataset.surveyResults);
+    });
+    window.addEventListener('focus', refreshSurveys);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshSurveys();
+    });
+    window.setInterval(refreshSurveys, 10000);
     ['filter-course', 'filter-year', 'filter-semester', 'filter-survey'].forEach((id) => {
       document.getElementById(id).addEventListener('change', () => {
         loadAnalytics();
         if (id !== 'filter-survey') loadCourseAverages();
       });
     });
-    document.getElementById('question-filter-assignment').addEventListener('change', loadQuestions);
-    document.getElementById('question-form').addEventListener('submit', createQuestion);
-    document.getElementById('lecturer-question-list').addEventListener('click', (event) => {
-      const button = event.target.closest('[data-question-toggle]');
-      if (button) {
-        setQuestionActive(button.dataset.questionToggle, button.dataset.active === 'true');
-        return;
-      }
-      const editButton = event.target.closest('[data-question-edit]');
-      if (editButton) {
-        const editForm = document.getElementById(`edit-question-${editButton.dataset.questionEdit}`);
-        editForm.hidden = !editForm.hidden;
-        return;
-      }
-      const deleteButton = event.target.closest('[data-question-delete]');
-      if (deleteButton) deleteQuestion(deleteButton.dataset.questionDelete);
-      const cancelButton = event.target.closest('[data-question-cancel]');
-      if (cancelButton) {
-        document.getElementById(`edit-question-${cancelButton.dataset.questionCancel}`).hidden = true;
-      }
-    });
-    document.getElementById('lecturer-question-list').addEventListener('submit', (event) => {
-      const editForm = event.target.closest('[data-question-edit-form]');
-      if (editForm) updateQuestion(event, editForm);
-    });
+  }
+
+  function showSurveyResults(surveyId) {
+    const survey = state.surveys.find((entry) => entry.id === surveyId);
+    const assignment = state.assignments.find((entry) => entry.assignmentId === survey?.assignmentId);
+    if (!survey || !assignment) return;
+    document.getElementById('filter-course').value = assignment.courseId;
+    document.getElementById('filter-year').value = assignment.academicYear;
+    document.getElementById('filter-semester').value = assignment.semester;
+    document.getElementById('filter-survey').value = survey.id;
+    loadAnalytics();
+    loadCourseAverages();
+    document.getElementById('course-evaluations').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function selectedFilters() {
@@ -342,198 +463,6 @@
       tr.append(responsesCell);
       table.append(tr);
     });
-  }
-
-  async function loadQuestions() {
-    const courseId = document.getElementById('question-filter-assignment').value;
-    const query = courseId ? `?courseId=${encodeURIComponent(courseId)}` : '';
-    try {
-      const result = await App.api(`/api/lecturer/questions${query}`);
-      state.questions = result.questions;
-      renderQuestions();
-    } catch (error) {
-      showError(error);
-    }
-  }
-
-  function renderQuestions() {
-    const list = document.getElementById('lecturer-question-list');
-    list.replaceChildren();
-    if (!state.questions.length) {
-      const empty = document.createElement('p');
-      empty.className = 'text-secondary mb-0';
-      empty.textContent = 'Chưa có câu hỏi bổ sung.';
-      list.append(empty);
-      return;
-    }
-    for (const question of state.questions) {
-      const item = document.createElement('div');
-      item.className = 'border rounded-3 p-3 d-flex flex-wrap justify-content-between gap-3';
-      const content = document.createElement('div');
-      const title = document.createElement('p');
-      title.className = 'fw-medium mb-1';
-      title.textContent = question.text;
-      const info = document.createElement('p');
-      info.className = 'small text-secondary mb-0';
-      info.textContent = `${question.courseCode} · ${question.assignmentClass} · Bắt buộc${question.surveyTitle ? ` · ${question.surveyTitle}` : ''}`;
-      const button = document.createElement('button');
-      button.className = `btn btn-sm ${question.active ? 'btn-outline-danger' : 'btn-outline-success'}`;
-      button.type = 'button';
-      button.dataset.questionToggle = question.id;
-      button.dataset.active = String(question.active);
-      button.textContent = question.active ? 'Ngừng áp dụng' : 'Kích hoạt';
-      const editButton = document.createElement('button');
-      editButton.className = 'btn btn-sm btn-outline-primary';
-      editButton.type = 'button';
-      editButton.dataset.questionEdit = question.id;
-      editButton.textContent = 'Sửa';
-      const deleteButton = document.createElement('button');
-      deleteButton.className = 'btn btn-sm btn-outline-danger';
-      deleteButton.type = 'button';
-      deleteButton.dataset.questionDelete = question.id;
-      deleteButton.textContent = 'Xóa';
-      const actions = document.createElement('div');
-      actions.className = 'd-flex flex-wrap gap-2';
-      actions.append(button, editButton, deleteButton);
-      const editForm = createQuestionEditForm(question);
-      content.append(title, info);
-      item.append(content, actions, editForm);
-      list.append(item);
-    }
-  }
-
-  function renderSharedQuestions() {
-    const list = document.getElementById('shared-question-list');
-    list.replaceChildren();
-    if (!state.sharedQuestions.length) {
-      const empty = document.createElement('p');
-      empty.className = 'text-secondary mb-0';
-      empty.textContent = 'Chưa có câu hỏi chung áp dụng cho khoa của bạn.';
-      list.append(empty);
-      return;
-    }
-    for (const question of state.sharedQuestions) {
-      const item = document.createElement('div');
-      item.className = 'border rounded-3 p-3';
-      const text = document.createElement('p');
-      text.className = 'fw-medium mb-1';
-      text.textContent = question.text;
-      const scope = document.createElement('p');
-      scope.className = 'small text-secondary mb-0';
-      const audience = question.department
-        ? `Khoa áp dụng: ${question.department}`
-        : 'Áp dụng cho tất cả khoa';
-      const type = question.questionType === 'text' ? 'Trả lời bằng văn bản' : 'Thang điểm 1–5';
-      scope.textContent = `${audience} · ${type}`;
-      item.append(text, scope);
-      list.append(item);
-    }
-  }
-
-  async function createQuestion(event) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    if (!form.reportValidity()) return;
-    const button = document.getElementById('create-question');
-    App.setBusy(button, true, 'Đang lưu…');
-    try {
-      await App.api('/api/lecturer/questions', {
-        method: 'POST',
-        body: JSON.stringify({
-          assignmentId: document.getElementById('question-assignment').value,
-          surveyId: document.getElementById('question-survey').value || null,
-          text: document.getElementById('question-text').value.trim(),
-          description: document.getElementById('question-description').value.trim()
-        })
-      });
-      form.reset();
-      App.showAlert('Đã thêm câu hỏi bổ sung.', 'success');
-      await Promise.all([loadQuestions(), loadAnalytics()]);
-    } catch (error) {
-      showError(error);
-    } finally {
-      App.setBusy(button, false);
-    }
-  }
-
-  async function setQuestionActive(questionId, currentlyActive) {
-    try {
-      await App.api(`/api/lecturer/questions/${encodeURIComponent(questionId)}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ active: !currentlyActive })
-      });
-      App.showAlert(currentlyActive ? 'Đã ngừng áp dụng câu hỏi.' : 'Đã kích hoạt câu hỏi.', 'success');
-      await Promise.all([loadQuestions(), loadAnalytics()]);
-    } catch (error) {
-      showError(error);
-    }
-  }
-
-  function createQuestionEditForm(question) {
-    const form = document.createElement('form');
-    form.id = `edit-question-${question.id}`;
-    form.dataset.questionEditForm = question.id;
-    form.className = 'w-100 d-grid gap-2';
-    form.hidden = true;
-    const text = document.createElement('input');
-    text.className = 'form-control';
-    text.name = 'text';
-    text.required = true;
-    text.minLength = 5;
-    text.maxLength = 1000;
-    text.value = question.text;
-    text.setAttribute('aria-label', 'Nội dung câu hỏi');
-    const description = document.createElement('textarea');
-    description.className = 'form-control';
-    description.name = 'description';
-    description.maxLength = 500;
-    description.value = question.description || '';
-    description.setAttribute('aria-label', 'Mô tả');
-    const save = document.createElement('button');
-    save.type = 'submit';
-    save.className = 'btn btn-sm btn-primary';
-    save.textContent = 'Lưu câu hỏi';
-    const cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.className = 'btn btn-sm btn-outline-secondary';
-    cancel.dataset.questionCancel = question.id;
-    cancel.textContent = 'Hủy';
-    const actions = document.createElement('div');
-    actions.className = 'd-flex gap-2';
-    actions.append(save, cancel);
-    form.append(text, description, actions);
-    return form;
-  }
-
-  async function updateQuestion(event, form) {
-    event.preventDefault();
-    if (!form.reportValidity()) return;
-    const questionId = form.dataset.questionEditForm;
-    const data = new FormData(form);
-    try {
-      await App.api(`/api/lecturer/questions/${encodeURIComponent(questionId)}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          text: data.get('text'),
-          description: data.get('description')
-        })
-      });
-      App.showAlert('Đã cập nhật câu hỏi.', 'success');
-      await Promise.all([loadQuestions(), loadAnalytics()]);
-    } catch (error) {
-      showError(error);
-    }
-  }
-
-  async function deleteQuestion(questionId) {
-    if (!window.confirm('Xóa câu hỏi bổ sung này?')) return;
-    try {
-      await App.api(`/api/lecturer/questions/${encodeURIComponent(questionId)}`, { method: 'DELETE' });
-      App.showAlert('Đã xóa câu hỏi.', 'success');
-      await Promise.all([loadQuestions(), loadAnalytics()]);
-    } catch (error) {
-      showError(error);
-    }
   }
 
   init();

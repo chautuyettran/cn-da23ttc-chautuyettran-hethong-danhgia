@@ -42,7 +42,19 @@
       <div id="stat-average-column" class="col-6 col-lg"><article class="stat-card"><span>Điểm trung bình</span><strong id="stat-average">—</strong></article></div>
     </section>
     <section id="student-section" class="d-none">
-      <div class="section-heading"><div><h2 class="h4">Khảo sát dành cho bạn</h2><p class="text-secondary">Số lần gửi theo chính sách đánh giá. Câu trả lời được lưu ẩn danh.</p></div></div>
+      <div class="section-heading flex-wrap align-items-end">
+        <div>
+          <h2 class="h4">Học phần và khảo sát theo chuyên ngành</h2>
+          <p class="text-secondary mb-2">Hiển thị toàn bộ học phần và khảo sát thuộc chuyên ngành trong hồ sơ tài khoản. Khảo sát tự mở theo lịch; khi không mở, bạn vẫn có thể xem nội dung nhưng không thể gửi đánh giá.</p>
+          <p id="student-survey-summary" class="small text-secondary mb-0" aria-live="polite"></p>
+        </div>
+        <div class="student-survey-tools d-flex flex-wrap gap-2">
+          <label class="visually-hidden" for="survey-search">Tìm khảo sát</label>
+          <input class="form-control" id="survey-search" type="search" placeholder="Tìm học phần, giảng viên, lớp">
+          <button class="btn btn-outline-secondary" id="refresh-student-catalog" type="button">Cập nhật trạng thái</button>
+          <a class="btn btn-outline-primary" href="/main/catalog.html">Tìm học phần</a>
+        </div>
+      </div>
       <div id="survey-list" class="row g-3"></div>
     </section>
     <section id="charts-section" class="row g-4">

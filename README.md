@@ -11,7 +11,7 @@
 - Số điện thoại: 0342218606
 - Mail sinh viên: 110122189@st.tvu.edu.vn
 - Mail cá nhân: chautuyettran12@gmail.com
->>>>>>> 1e3d40910ac37f644839dbcefbcef9b00d2a22ab
+>>>>>>>
 
 Ứng dụng web giúp sinh viên gửi đánh giá học phần, giảng viên xem kết quả tổng hợp và quản trị viên quản lý dữ liệu khảo sát. Giao diện được xây dựng bằng HTML, CSS và JavaScript; máy chủ dùng Node.js/Express và cơ sở dữ liệu MySQL.
 

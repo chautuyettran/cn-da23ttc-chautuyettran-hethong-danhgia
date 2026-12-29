@@ -244,6 +244,9 @@ body {
 .survey-card { 
   height: 100%; 
 }
+.student-survey-tools #survey-search {
+  width: min(100%, 22rem);
+}
 
 .likert-guide { 
   display: flex; 
@@ -297,6 +300,58 @@ body {
   border-radius: .75rem; 
 }
 
+.major-selector {
+  position: relative;
+}
+
+.major-selector-toggle {
+  min-height: calc(1.5em + 1rem + 2px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.major-selector-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + .25rem);
+  right: 0;
+  left: 0;
+  padding: .75rem;
+  border: 1px solid #d5deea;
+  border-radius: .5rem;
+  background: #fff;
+  box-shadow: 0 .5rem 1rem rgb(15 35 65 / 14%);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.major-selector-menu.open-above {
+  top: auto;
+  bottom: calc(100% + .25rem);
+}
+
+.major-selector-menu[hidden] {
+  display: none;
+}
+
+.major-options-list {
+  max-height: 12rem;
+  overflow-y: auto;
+  margin-top: .5rem;
+  padding: .5rem .35rem;
+  border: 1px solid #d5deea;
+  border-radius: .5rem;
+}
+
+.major-options-list .form-check {
+  margin-bottom: .35rem;
+}
+
+.major-options-list .form-check:last-child {
+  margin-bottom: 0;
+}
+
 .admin-account-form-column .admin-form-wrap {
   padding: .45rem;
 }
@@ -330,6 +385,21 @@ body {
 .admin-account-form .form-text {
   font-size: .66rem;
   line-height: 1.1;
+}
+
+.date-time-picker .date-picker {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.date-time-picker .time-part {
+  flex: 0 0 4.1rem;
+  padding-right: 1.6rem;
+}
+
+.date-time-picker .time-separator {
+  padding-right: .45rem;
+  padding-left: .45rem;
 }
 
 .admin-account-form > button[type="submit"] {

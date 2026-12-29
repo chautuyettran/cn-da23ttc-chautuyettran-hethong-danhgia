@@ -15,6 +15,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     loadReports();
   });
   document.getElementById('export-csv').addEventListener('click', exportCsv);
+  document.getElementById('export-excel').addEventListener('click', exportExcel);
   try {
     const user = await App.currentUser();
     if (!user) return;
@@ -53,17 +54,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 async function loadReports() {
+  const values = reportFilterValues();
+  if (!values) {
+    document.getElementById('report-filter').reportValidity();
+    return;
+  }
   const button = document.querySelector('#report-filter button[type="submit"]');
   App.setBusy(button, true, 'Đang lọc…');
   const params = new URLSearchParams();
-  const values = {
-    lecturerId: document.getElementById('lecturer-filter').value,
-    courseId: document.getElementById('course-filter').value,
-    from: document.getElementById('from-filter').value,
-    to: document.getElementById('to-filter').value,
-    academicYear: document.getElementById('year-filter').value.trim(),
-    semester: document.getElementById('semester-filter').value.trim()
-  };
   Object.entries(values).forEach(([key, value]) => { if (value) params.set(key, value); });
   if (reportId) params.set('reportId', reportId);
   try {
@@ -85,18 +83,78 @@ async function loadReports() {
   }
 }
 
-async function exportCsv() {
-  const button = document.getElementById('export-csv');
-  App.setBusy(button, true, 'Đang tạo CSV…');
+async function exportExcel() {
+  const button = document.getElementById('export-excel');
+  const params = reportExportParams();
+  if (!params) return;
+  App.setBusy(button, true, 'Đang tạo Excel…');
+  try {
+    const response = await fetch(`/api/reports/export.xls?${params.toString()}`, { credentials: 'same-origin' });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || `Không thể tải báo cáo (${response.status}).`);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'teaching-quality-report.xls';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    App.showAlert(error.message);
+  } finally {
+    App.setBusy(button, false);
+  }
+}
+
+function reportExportParams() {
+  const values = reportFilterValues();
+  if (!values) {
+    document.getElementById('report-filter').reportValidity();
+    return null;
+  }
   const params = new URLSearchParams();
-  const values = {
+  Object.entries(values).forEach(([key, value]) => { if (value) params.set(key, value); });
+  return params;
+}
+
+function reportFilterValues() {
+  const from = normalizeReportDate(document.getElementById('from-filter'));
+  const to = normalizeReportDate(document.getElementById('to-filter'));
+  if (from === null || to === null) return null;
+  return {
     lecturerId: document.getElementById('lecturer-filter').value,
     courseId: document.getElementById('course-filter').value,
-    from: document.getElementById('from-filter').value,
-    to: document.getElementById('to-filter').value,
+    from,
+    to,
     academicYear: document.getElementById('year-filter').value.trim(),
     semester: document.getElementById('semester-filter').value.trim()
   };
+}
+
+function normalizeReportDate(input) {
+  const value = input.value.trim();
+  if (!value) {
+    input.setCustomValidity('');
+    return '';
+  }
+  const date = App.parseDateInput(value);
+  input.setCustomValidity(date ? '' : 'Nhập một ngày hợp lệ theo định dạng dd/mm/yyyy.');
+  return date;
+}
+
+async function exportCsv() {
+  const values = reportFilterValues();
+  if (!values) {
+    document.getElementById('report-filter').reportValidity();
+    return;
+  }
+  const button = document.getElementById('export-csv');
+  App.setBusy(button, true, 'Đang tạo CSV…');
+  const params = new URLSearchParams();
   Object.entries(values).forEach(([key, value]) => { if (value) params.set(key, value); });
   try {
     const response = await fetch(`/api/reports/export.csv?${params.toString()}`, { credentials: 'same-origin' });
@@ -329,6 +387,5 @@ function renderCourseAverages(rows) {
 }
 
 function formatDate(value) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('vi-VN');
+  return App.formatDate(value) || value;
 }

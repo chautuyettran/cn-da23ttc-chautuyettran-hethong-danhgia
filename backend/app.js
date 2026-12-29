@@ -45,6 +45,10 @@ for (const directory of ['assets', 'css', 'js', 'main']) {
   app.use(`/${directory}`, express.static(path.join(__dirname, '..', directory)));
 }
 
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 app.get('/api/health', (req, res) => {
   getPool().query('SELECT 1')
     .then(() => res.status(200).json({ status: 'ok', database: 'connected' }))

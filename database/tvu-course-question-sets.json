@@ -1,0 +1,158 @@
+{
+  "core_questions": [
+    { "text": "Mục tiêu và nội dung học phần được trình bày rõ ràng.", "category": "Mục tiêu học phần", "question_type": "likert", "is_required": true, "target_type": "core" },
+    { "text": "Nội dung học phần phù hợp với mục tiêu và chuẩn đầu ra.", "category": "Nội dung học phần", "question_type": "likert", "is_required": true, "target_type": "core" },
+    { "text": "Giảng viên giải thích kiến thức dễ hiểu và có hệ thống.", "category": "Phương pháp giảng dạy", "question_type": "likert", "is_required": true, "target_type": "core" },
+    { "text": "Phương pháp giảng dạy khuyến khích sinh viên tham gia học tập.", "category": "Phương pháp giảng dạy", "question_type": "likert", "is_required": true, "target_type": "core" },
+    { "text": "Tài liệu và học liệu hỗ trợ tốt cho việc học.", "category": "Tài liệu học tập", "question_type": "likert", "is_required": true, "target_type": "core" },
+    { "text": "Hoạt động kiểm tra, đánh giá phù hợp với nội dung đã học.", "category": "Kiểm tra và đánh giá", "question_type": "likert", "is_required": true, "target_type": "core" },
+    { "text": "Giảng viên phản hồi thắc mắc và bài tập kịp thời.", "category": "Hỗ trợ học tập", "question_type": "likert", "is_required": true, "target_type": "core" },
+    { "text": "Nhìn chung, học phần đáp ứng kỳ vọng học tập của tôi.", "category": "Đánh giá chung", "question_type": "likert", "is_required": true, "target_type": "core" },
+    { "text": "Các buổi học được tổ chức theo trình tự hợp lý.", "category": "Tổ chức học tập", "question_type": "likert", "is_required": true, "target_type": "core" },
+    { "text": "Khối lượng học tập phù hợp với số tín chỉ của học phần.", "category": "Khối lượng học tập", "question_type": "likert", "is_required": true, "target_type": "core" },
+    { "text": "Tôi có đủ cơ hội thực hành và vận dụng kiến thức.", "category": "Thực hành", "question_type": "likert", "is_required": false, "target_type": "core" },
+    { "text": "Tiêu chí chấm điểm được thông tin rõ ràng.", "category": "Kiểm tra và đánh giá", "question_type": "likert", "is_required": false, "target_type": "core" },
+    { "text": "Các hoạt động học tập giúp tôi tự học hiệu quả hơn.", "category": "Tự học", "question_type": "likert", "is_required": false, "target_type": "core" },
+    { "text": "Tôi có thể tiếp cận học liệu cần thiết khi cần.", "category": "Tài liệu học tập", "question_type": "likert", "is_required": false, "target_type": "core" },
+    { "text": "Học phần giúp tôi phát triển tư duy giải quyết vấn đề.", "category": "Chuẩn đầu ra", "question_type": "likert", "is_required": false, "target_type": "core" }
+  ],
+  "shared_course_question": {
+    "text": "Bạn đề xuất điều gì để cải thiện học phần này?",
+    "category": "Góp ý học phần",
+    "question_type": "text",
+    "is_required": false,
+    "target_type": "course"
+  },
+  "sets": [
+    {
+      "code": "software-development",
+      "title": "Lập trình và phát triển phần mềm",
+      "description": "Dành cho học phần lập trình, thuật toán, phân tích và phát triển phần mềm.",
+      "course_questions": [
+        { "text": "Nội dung thực hành giúp tôi vận dụng quy trình phát triển phần mềm.", "category": "Ứng dụng phần mềm" },
+        { "text": "Các bài tập lập trình phù hợp với mức độ kiến thức của học phần.", "category": "Thực hành lập trình" }
+      ],
+      "lecturer_questions": [
+        { "text": "Giảng viên hướng dẫn cách phân tích và sửa lỗi chương trình dễ hiểu.", "category": "Hỗ trợ lập trình" },
+        { "text": "Giảng viên góp ý giúp tôi cải thiện chất lượng mã nguồn.", "category": "Phản hồi chuyên môn" }
+      ]
+    },
+    {
+      "code": "database-data",
+      "title": "Cơ sở dữ liệu và phân tích dữ liệu",
+      "description": "Dành cho học phần cơ sở dữ liệu, kho dữ liệu, khai phá và phân tích dữ liệu.",
+      "course_questions": [
+        { "text": "Các bài tập giúp tôi thiết kế và truy vấn dữ liệu phù hợp với thực tế.", "category": "Thực hành dữ liệu" },
+        { "text": "Học liệu hỗ trợ tốt cho việc làm sạch, tổ chức và diễn giải dữ liệu.", "category": "Học liệu dữ liệu" }
+      ],
+      "lecturer_questions": [
+        { "text": "Giảng viên giải thích các khái niệm và mô hình dữ liệu rõ ràng.", "category": "Giải thích chuyên môn" },
+        { "text": "Giảng viên hướng dẫn cách kiểm tra tính hợp lý của kết quả phân tích.", "category": "Hỗ trợ phân tích" }
+      ]
+    },
+    {
+      "code": "network-systems",
+      "title": "Mạng máy tính và hệ thống",
+      "description": "Dành cho học phần mạng, hệ điều hành, quản trị hệ thống và hạ tầng số.",
+      "course_questions": [
+        { "text": "Bài thực hành giúp tôi hiểu cách các thành phần mạng phối hợp với nhau.", "category": "Thực hành mạng" },
+        { "text": "Tình huống học tập gắn với công việc vận hành hệ thống thực tế.", "category": "Vận hành hệ thống" }
+      ],
+      "lecturer_questions": [
+        { "text": "Giảng viên giải thích sơ đồ và luồng hoạt động của hệ thống dễ hiểu.", "category": "Giải thích hệ thống" },
+        { "text": "Giảng viên hỗ trợ hiệu quả khi tôi gặp vấn đề trong bài thực hành.", "category": "Hỗ trợ thực hành" }
+      ]
+    },
+    {
+      "code": "artificial-intelligence",
+      "title": "Trí tuệ nhân tạo và học máy",
+      "description": "Dành cho học phần trí tuệ nhân tạo, học máy, xử lý ngôn ngữ và thị giác máy tính.",
+      "course_questions": [
+        { "text": "Bài tập giúp tôi hiểu cách lựa chọn phương pháp phù hợp cho bài toán.", "category": "Mô hình và phương pháp" },
+        { "text": "Học phần giúp tôi nhận biết giới hạn và điều kiện áp dụng của mô hình.", "category": "Đánh giá mô hình" }
+      ],
+      "lecturer_questions": [
+        { "text": "Giảng viên diễn giải các khái niệm và giả định của mô hình rõ ràng.", "category": "Giải thích mô hình" },
+        { "text": "Giảng viên hướng dẫn tôi đánh giá kết quả một cách có căn cứ.", "category": "Phản hồi kết quả" }
+      ]
+    },
+    {
+      "code": "web-mobile-ux",
+      "title": "Ứng dụng web, di động và trải nghiệm người dùng",
+      "description": "Dành cho học phần thiết kế giao diện, phát triển web, di động và tương tác người dùng.",
+      "course_questions": [
+        { "text": "Bài tập giúp tôi tạo sản phẩm dễ sử dụng trên các thiết bị phù hợp.", "category": "Thiết kế sản phẩm" },
+        { "text": "Học phần giúp tôi cân nhắc khả năng tiếp cận và nhu cầu người dùng.", "category": "Trải nghiệm người dùng" }
+      ],
+      "lecturer_questions": [
+        { "text": "Giảng viên góp ý cụ thể để tôi cải thiện thiết kế và tính dễ dùng.", "category": "Góp ý thiết kế" },
+        { "text": "Giảng viên hướng dẫn tốt việc kiểm thử sản phẩm với người dùng.", "category": "Kiểm thử sản phẩm" }
+      ]
+    },
+    {
+      "code": "computer-engineering-iot",
+      "title": "Kỹ thuật máy tính và Internet vạn vật",
+      "description": "Dành cho học phần phần cứng, vi điều khiển, hệ thống nhúng và Internet vạn vật.",
+      "course_questions": [
+        { "text": "Bài thực hành giúp tôi kết nối phần cứng và phần mềm đúng mục tiêu.", "category": "Tích hợp phần cứng" },
+        { "text": "Học liệu hỗ trợ tốt cho việc kiểm tra và xử lý lỗi thiết bị.", "category": "Thực hành thiết bị" }
+      ],
+      "lecturer_questions": [
+        { "text": "Giảng viên hướng dẫn sử dụng thiết bị và dụng cụ thực hành rõ ràng.", "category": "Hướng dẫn thiết bị" },
+        { "text": "Giảng viên giải thích nguyên nhân lỗi trong quá trình tích hợp hệ thống.", "category": "Xử lý lỗi" }
+      ]
+    },
+    {
+      "code": "mathematics-foundations",
+      "title": "Toán học và cơ sở ngành",
+      "description": "Dành cho học phần toán, logic, cấu trúc rời rạc và kiến thức nền tảng.",
+      "course_questions": [
+        { "text": "Bài tập giúp tôi vận dụng khái niệm nền tảng để giải quyết vấn đề.", "category": "Vận dụng kiến thức" },
+        { "text": "Các ví dụ minh họa giúp tôi liên hệ lý thuyết với ngành học.", "category": "Liên hệ chuyên ngành" }
+      ],
+      "lecturer_questions": [
+        { "text": "Giảng viên trình bày các bước lập luận và chứng minh dễ theo dõi.", "category": "Lập luận" },
+        { "text": "Giảng viên gợi mở cách tiếp cận khi tôi chưa tìm được lời giải.", "category": "Hỗ trợ giải bài" }
+      ]
+    },
+    {
+      "code": "language-communication",
+      "title": "Ngoại ngữ và giao tiếp chuyên ngành",
+      "description": "Dành cho học phần ngoại ngữ, giao tiếp và đọc hiểu tài liệu chuyên ngành.",
+      "course_questions": [
+        { "text": "Hoạt động học tập giúp tôi sử dụng ngoại ngữ trong tình huống thực tế.", "category": "Ứng dụng ngoại ngữ" },
+        { "text": "Nội dung học phần phù hợp với trình độ và mục tiêu giao tiếp của tôi.", "category": "Mục tiêu giao tiếp" }
+      ],
+      "lecturer_questions": [
+        { "text": "Giảng viên tạo cơ hội để tôi luyện tập và sử dụng ngoại ngữ.", "category": "Luyện tập giao tiếp" },
+        { "text": "Giảng viên góp ý giúp tôi cải thiện cách diễn đạt và phát âm.", "category": "Phản hồi ngôn ngữ" }
+      ]
+    },
+    {
+      "code": "business-project",
+      "title": "Quản trị, kinh doanh và dự án",
+      "description": "Dành cho học phần quản trị, khởi nghiệp, phân tích nghiệp vụ và quản lý dự án.",
+      "course_questions": [
+        { "text": "Tình huống học tập giúp tôi phân tích vấn đề trong bối cảnh tổ chức.", "category": "Phân tích tình huống" },
+        { "text": "Bài tập nhóm hỗ trợ tôi lập kế hoạch và phối hợp thực hiện dự án.", "category": "Thực hiện dự án" }
+      ],
+      "lecturer_questions": [
+        { "text": "Giảng viên hướng dẫn cách xây dựng lập luận và đề xuất giải pháp.", "category": "Xây dựng giải pháp" },
+        { "text": "Giảng viên góp ý giúp nhóm cải thiện kế hoạch và kết quả dự án.", "category": "Phản hồi dự án" }
+      ]
+    },
+    {
+      "code": "internship-career",
+      "title": "Thực tập và định hướng nghề nghiệp",
+      "description": "Dành cho học phần thực tập, đồ án, kỹ năng nghề nghiệp và chuẩn bị việc làm.",
+      "course_questions": [
+        { "text": "Yêu cầu học phần giúp tôi kết nối kiến thức với nhiệm vụ nghề nghiệp.", "category": "Kết nối nghề nghiệp" },
+        { "text": "Các tiêu chí đánh giá sản phẩm hoặc báo cáo được hướng dẫn rõ ràng.", "category": "Sản phẩm và báo cáo" }
+      ],
+      "lecturer_questions": [
+        { "text": "Giảng viên hỗ trợ tôi xác định mục tiêu và tiến độ thực hiện.", "category": "Theo dõi tiến độ" },
+        { "text": "Giảng viên góp ý giúp tôi nâng cao chất lượng sản phẩm hoặc báo cáo.", "category": "Góp ý chuyên môn" }
+      ]
+    }
+  ]
+}

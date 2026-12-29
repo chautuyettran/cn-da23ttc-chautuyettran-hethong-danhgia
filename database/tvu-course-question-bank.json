@@ -1,0 +1,65 @@
+[
+  {
+    "text": "Mục tiêu và nội dung học phần được trình bày rõ ràng.",
+    "category": "Mục tiêu học phần",
+    "question_type": "likert",
+    "is_required": true,
+    "is_active": true
+  },
+  {
+    "text": "Nội dung học phần phù hợp với mục tiêu và chuẩn đầu ra.",
+    "category": "Nội dung học phần",
+    "question_type": "likert",
+    "is_required": true,
+    "is_active": true
+  },
+  {
+    "text": "Giảng viên giải thích kiến thức dễ hiểu và có hệ thống.",
+    "category": "Phương pháp giảng dạy",
+    "question_type": "likert",
+    "is_required": true,
+    "is_active": true
+  },
+  {
+    "text": "Phương pháp giảng dạy khuyến khích sinh viên tham gia học tập.",
+    "category": "Phương pháp giảng dạy",
+    "question_type": "likert",
+    "is_required": true,
+    "is_active": true
+  },
+  {
+    "text": "Tài liệu và học liệu hỗ trợ tốt cho việc học.",
+    "category": "Tài liệu học tập",
+    "question_type": "likert",
+    "is_required": true,
+    "is_active": true
+  },
+  {
+    "text": "Hoạt động kiểm tra, đánh giá phù hợp với nội dung đã học.",
+    "category": "Kiểm tra và đánh giá",
+    "question_type": "likert",
+    "is_required": true,
+    "is_active": true
+  },
+  {
+    "text": "Giảng viên phản hồi thắc mắc và bài tập kịp thời.",
+    "category": "Hỗ trợ học tập",
+    "question_type": "likert",
+    "is_required": true,
+    "is_active": true
+  },
+  {
+    "text": "Nhìn chung, học phần đáp ứng kỳ vọng học tập của tôi.",
+    "category": "Đánh giá chung",
+    "question_type": "likert",
+    "is_required": true,
+    "is_active": true
+  },
+  {
+    "text": "Bạn đề xuất điều gì để cải thiện học phần này?",
+    "category": "Góp ý",
+    "question_type": "text",
+    "is_required": false,
+    "is_active": true
+  }
+]

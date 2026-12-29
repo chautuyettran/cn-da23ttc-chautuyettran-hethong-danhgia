@@ -1,7 +1,7 @@
 const fieldSets = {
   accounts: [
     { key: 'full_name', label: 'Họ và tên', required: true },
-    { key: 'department', label: 'Khoa', required: true, maxLength: 150 },
+    { key: 'department', label: 'Khoa', required: true, maxLength: 150, helpText: 'Với tài khoản sinh viên, nhập chính xác mã hoặc tên chuyên ngành TVU để lọc học phần và khảo sát.' },
     { key: 'email', label: 'Email', type: 'email', required: true },
     { key: 'password', label: 'Mật khẩu (8–20 ký tự)', type: 'password', required: true, minLength: 8, maxLength: 20 },
     { key: 'role', label: 'Vai trò', type: 'select', required: true, options: [['', 'Chọn vai trò'], ['student', 'Sinh viên'], ['lecturer', 'Giảng viên']] },
@@ -13,7 +13,7 @@ const fieldSets = {
   'student-users': [
     { key: 'institutional_code', label: 'Mã số sinh viên', required: true, maxLength: 20, pattern: '[0-9]{1,20}', inputMode: 'numeric' },
     { key: 'full_name', label: 'Họ và tên', required: true },
-    { key: 'department', label: 'Khoa', maxLength: 150 },
+    { key: 'department', label: 'Khoa', maxLength: 150, helpText: 'Nhập chính xác mã hoặc tên chuyên ngành TVU để lọc học phần và khảo sát cho sinh viên.' },
     { key: 'email', label: 'Email', type: 'email', required: true }
   ],
   'lecturer-users': [
@@ -30,7 +30,16 @@ const fieldSets = {
   courses: [
     { key: 'code', label: 'Mã học phần', required: true },
     { key: 'title', label: 'Tên học phần', required: true },
-    { key: 'description', label: 'Mô tả', type: 'textarea' }
+    { key: 'description', label: 'Mô tả', type: 'textarea' },
+    { key: 'survey_starts_at', label: 'Thời gian khảo sát bắt đầu', type: 'datetime-local' },
+    { key: 'survey_ends_at', label: 'Thời gian khảo sát kết thúc', type: 'datetime-local' }
+  ],
+  majors: [
+    { key: 'code', label: 'Mã ngành TVU', helpText: 'Có thể để trống nếu TVU chưa công bố mã ngành.' },
+    { key: 'title', label: 'Tên chuyên ngành', required: true },
+    { key: 'faculty', label: 'Nhóm ngành TVU', maxLength: 150 },
+    { key: 'description', label: 'Mô tả', type: 'textarea' },
+    { key: 'is_active', label: 'Đang công khai', type: 'checkbox' }
   ],
   classes: [
     { key: 'code', label: 'Mã lớp', required: true },
@@ -62,6 +71,7 @@ const resourceSelect = document.getElementById('resource-select');
 const form = document.getElementById('admin-form');
 const heading = document.getElementById('form-title');
 let editingId = null;
+let originalQuestionSetId = '';
 let formGeneration = 0;
 let pendingSelectLoads = 0;
 
@@ -77,23 +87,44 @@ document.addEventListener('DOMContentLoaded', async () => {
     if ([...resourceSelect.options].some((option) => option.value === requestedResource)) {
       resourceSelect.value = requestedResource;
     }
-    resourceSelect.addEventListener('change', () => { editingId = null; renderForm(); loadList(); });
     document.getElementById('refresh-admin').addEventListener('click', loadList);
+    const syncMajorsButton = document.getElementById('sync-tvu-majors');
+    syncMajorsButton.addEventListener('click', syncTvuMajors);
+    resourceSelect.addEventListener('change', () => {
+      editingId = null;
+      syncMajorsButton.hidden = resourceSelect.value !== 'majors';
+      renderForm();
+      loadList();
+      const url = new URL(window.location.href);
+      url.searchParams.set('resource', resourceSelect.value);
+      window.history.replaceState({}, '', url);
+    });
+    syncMajorsButton.hidden = resourceSelect.value !== 'majors';
     form.addEventListener('submit', save);
+    form.addEventListener('change', applyCourseSurveySchedule);
+    document.addEventListener('click', closeMajorSelectorMenus);
+    window.addEventListener('scroll', closeMajorSelectorMenusOnScroll, { passive: true });
     await loadList();
     renderForm();
   } catch (error) {
     App.showAlert(error.message);
+  }
+  if (resource === 'courses' && !body.question_set_id) delete body.question_set_id;
+  if (resource === 'courses' && editingId && body.question_set_id &&
+      body.question_set_id !== originalQuestionSetId &&
+      !window.confirm('Đổi bộ này sẽ thay thế toàn bộ câu hỏi hiện có của học phần. Tiếp tục?')) {
+    return;
   }
 });
 
 function renderForm(values = {}) {
   formGeneration += 1;
   pendingSelectLoads = 0;
+  originalQuestionSetId = values.question_set_id || '';
   form.replaceChildren();
   const resource = resourceSelect.value;
   const isViewingWithoutForm = !editingId
-    && ['lecturer-questions', 'student-users', 'lecturer-users'].includes(resource);
+    && ['lecturer-questions', 'student-users', 'lecturer-users', 'question-sets'].includes(resource);
   const formColumn = document.getElementById('admin-form-column');
   const listColumn = document.getElementById('admin-list-column');
   const isAccountForm = resource === 'accounts';
@@ -109,6 +140,8 @@ function renderForm(values = {}) {
     ? 'Cấp tài khoản sinh viên / giảng viên'
     : resource === 'student-users' ? 'Thông tin sinh viên'
     : resource === 'lecturer-users' ? 'Thông tin giảng viên'
+    : resource === 'question-sets' ? 'Bộ câu hỏi dùng chung'
+    : resource === 'surveys' ? values.question_set_id ? 'Tạo đợt khảo sát mới' : 'Tạo lịch khảo sát'
     : editingId ? 'Cập nhật dữ liệu' : 'Thêm dữ liệu';
   if (fieldSets[resource] && (resource !== 'lecturer-questions' || editingId)) {
     const fields = resource === 'questions' && !editingId
@@ -134,14 +167,22 @@ function renderForm(values = {}) {
       );
     }
     if (resource === 'courses') {
+      addMajorChecklist(values.major_ids || []);
       addSelectField(
-        'lecturer_id',
-        'Giảng viên giảng dạy',
-        '/api/admin/lecturers',
-        (item) => item.full_name,
+        'question_set_id',
+        'Bộ câu hỏi áp dụng',
+        '/api/admin/question-sets',
+        (item) => `${item.title} (${item.question_count} câu)`,
         false,
-        values.lecturer_id || ''
+        values.question_set_id || '',
+        !editingId,
+        true,
+        editingId ? 'Chưa gắn bộ câu hỏi' : 'Chọn bộ câu hỏi'
       );
+      const note = document.createElement('p');
+      note.className = 'small text-secondary mb-0';
+      note.textContent = 'Mốc thời gian được dùng làm mặc định khi tạo khảo sát. Khảo sát tự mở trong khoảng thời gian hiệu lực, trừ khi quản trị viên đóng thủ công. Mỗi học phần dùng một bộ câu hỏi; không thể đổi bộ khi đang có khảo sát mở.';
+      form.append(note);
     }
     if (resource === 'policy' && !Object.keys(values).length) {
       const generation = formGeneration;
@@ -168,7 +209,7 @@ function renderForm(values = {}) {
       'course_id',
       'Học phần',
       '/api/admin/courses',
-      (item) => `${item.code} — ${item.title} (${item.lecturer_name || 'Chưa có giảng viên'})`,
+      (item) => `${item.code} — ${item.title}`,
       false,
       '',
       true,
@@ -179,17 +220,27 @@ function renderForm(values = {}) {
     form.append(makeField({ key: 'semester', label: 'Học kỳ', required: true }));
   } else if (resource === 'surveys') {
     addSelectField('assignment_id', 'Phân công giảng dạy', '/api/admin/assignments/list', (item) =>
-      `${item.lecturer_name} · ${item.course_title} (${item.class_name}, ${item.academic_year}, ${item.semester})`);
-    form.append(makeField({ key: 'title', label: 'Tên khảo sát', required: true }));
-    form.append(makeField({ key: 'description', label: 'Mô tả', type: 'textarea' }));
-    form.append(makeField({ key: 'starts_at', label: 'Bắt đầu', type: 'datetime-local', required: true }));
-    form.append(makeField({ key: 'ends_at', label: 'Kết thúc', type: 'datetime-local', required: true }));
+      `${item.lecturer_name} · ${item.course_title} (${item.class_name}, ${item.academic_year}, ${item.semester})`,
+      false, values.assignment_id || '', true, true, 'Chọn phân công giảng dạy', (item) => ({
+        questionSetId: item.question_set_id || '',
+        surveyStartsAt: item.survey_starts_at || '',
+        surveyEndsAt: item.survey_ends_at || ''
+      }));
+    addSelectField(
+      'question_set_id',
+      'Bộ câu hỏi áp dụng',
+      '/api/admin/question-sets',
+      (item) => `${item.title} (${item.question_count} câu hỏi)`,
+      false,
+      values.question_set_id || '',
+      true,
+      true,
+      'Chọn bộ câu hỏi'
+    );
+    form.append(makeField({ key: 'starts_at', label: 'Thời gian bắt đầu', type: 'datetime-local', required: true }));
+    form.append(makeField({ key: 'ends_at', label: 'Thời gian kết thúc', type: 'datetime-local', required: true }));
     const status = makeField({ key: 'status', label: 'Trạng thái', type: 'select', options: [['draft', 'Bản nháp'], ['open', 'Đang mở'], ['closed', 'Đã đóng']] });
     form.append(status);
-    const note = document.createElement('p');
-    note.className = 'small text-secondary mb-0';
-    note.textContent = 'Tất cả câu hỏi chung đang hoạt động sẽ tự động hiển thị trong mọi khảo sát.';
-    form.append(note);
   } else if (resource === 'enrollments') {
     addSelectField('student_id', 'Sinh viên', '/api/admin/students', (item) =>
       `${item.institutional_code || 'Chưa có mã số'} · ${item.full_name} · ${item.email}`);
@@ -311,7 +362,14 @@ function makeField(field, value) {
     input.type = 'checkbox';
     input.checked = value === undefined ? field.defaultValue ?? true : Boolean(value);
   } else if (field.type !== 'textarea' && field.type !== 'select') {
-    input.type = field.type || 'text';
+    const isDateTime = field.type === 'datetime-local';
+    input.type = isDateTime ? 'text' : field.type || 'text';
+    if (isDateTime) {
+      input.placeholder = 'dd/mm/yyyy HH:mm';
+      input.inputMode = 'numeric';
+      input.pattern = '[0-9]{2}/[0-9]{2}/[0-9]{4} [0-9]{2}:[0-9]{2}';
+      input.title = 'Nhập theo định dạng dd/mm/yyyy HH:mm.';
+    }
     if (field.inputMode) input.inputMode = field.inputMode;
     input.required = Boolean(field.required);
     if (field.minLength) input.minLength = field.minLength;
@@ -320,7 +378,7 @@ function makeField(field, value) {
     if (field.key === 'password' && editingId) input.required = false;
     if (field.pattern) input.pattern = field.pattern;
     if (field.maxLength) input.maxLength = field.maxLength;
-    input.value = value ?? '';
+    input.value = isDateTime ? App.formatDateTimeInput(value) : value ?? '';
   } else if (field.type === 'textarea') {
     input.required = Boolean(field.required);
     input.value = value ?? '';
@@ -329,8 +387,11 @@ function makeField(field, value) {
     input.required = Boolean(field.required);
     input.value = value ?? field.options?.[0]?.[0] ?? '';
   }
-  if (field.type === 'checkbox') wrap.append(label, input);
-  else wrap.append(label, input);
+  if (field.type === 'datetime-local') {
+    wrap.append(label, input, makeDateTimePicker(field, input));
+  } else {
+    wrap.append(label, input);
+  }
   if (field.helpText) {
     const help = document.createElement('small');
     help.className = 'form-text text-secondary';
@@ -340,7 +401,249 @@ function makeField(field, value) {
   return wrap;
 }
 
-async function addSelectField(key, labelText, endpoint, labeler, multiple = false, selected = '', required = true, includeEmpty = false) {
+function makeDateTimePicker(field, input) {
+  const picker = document.createElement('div');
+  picker.className = 'input-group input-group-sm date-time-picker mt-2';
+
+  const date = document.createElement('input');
+  date.type = 'date';
+  date.className = 'form-control date-picker';
+  date.lang = 'en-GB';
+  date.setAttribute('aria-label', `${field.label}: chọn ngày`);
+  date.title = 'Chọn ngày trên lịch';
+
+  const hour = document.createElement('select');
+  hour.className = 'form-select time-part';
+  hour.setAttribute('aria-label', `${field.label}: giờ (24 giờ)`);
+  hour.title = 'Giờ (00–23)';
+  appendTimeOptions(hour, 23, 'HH');
+
+  const separator = document.createElement('span');
+  separator.className = 'input-group-text time-separator';
+  separator.textContent = ':';
+
+  const minute = document.createElement('select');
+  minute.className = 'form-select time-part';
+  minute.setAttribute('aria-label', `${field.label}: phút`);
+  minute.title = 'Phút';
+  appendTimeOptions(minute, 59, 'mm');
+  picker.append(date, hour, separator, minute);
+
+  function syncPickerFromText() {
+    const parsed = App.parseDateTimeInput(input.value);
+    input.setCustomValidity(input.value && !parsed
+      ? 'Nhập ngày giờ hợp lệ theo định dạng dd/mm/yyyy HH:mm.'
+      : '');
+    if (!parsed) {
+      date.value = '';
+      hour.value = '';
+      minute.value = '';
+      return;
+    }
+    date.value = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+    hour.value = String(parsed.getHours()).padStart(2, '0');
+    minute.value = String(parsed.getMinutes()).padStart(2, '0');
+  }
+
+  function syncTextFromPicker() {
+    const hasSelection = date.value || hour.value || minute.value;
+    if (!date.value || !hour.value || !minute.value) {
+      input.setCustomValidity(hasSelection ? 'Chọn đủ ngày, giờ và phút.' : '');
+      return;
+    }
+    const [year, month, day] = date.value.split('-');
+    input.value = `${day}/${month}/${year} ${hour.value}:${minute.value}`;
+    input.setCustomValidity('');
+  }
+
+  input.addEventListener('input', syncPickerFromText);
+  date.addEventListener('change', syncTextFromPicker);
+  hour.addEventListener('change', syncTextFromPicker);
+  minute.addEventListener('change', syncTextFromPicker);
+  syncPickerFromText();
+  return picker;
+}
+
+function appendTimeOptions(select, lastValue, placeholder) {
+  const emptyOption = document.createElement('option');
+  emptyOption.value = '';
+  emptyOption.textContent = placeholder;
+  select.append(emptyOption);
+  for (let value = 0; value <= lastValue; value += 1) {
+    const option = document.createElement('option');
+    option.value = String(value).padStart(2, '0');
+    option.textContent = option.value;
+    select.append(option);
+  }
+}
+
+async function addMajorChecklist(selected = []) {
+  const generation = formGeneration;
+  pendingSelectLoads += 1;
+  const wrap = document.createElement('div');
+  wrap.className = 'admin-field';
+  const label = document.createElement('label');
+  label.className = 'form-label';
+  label.htmlFor = `major-selector-toggle-${generation}`;
+  label.textContent = 'Chuyên ngành áp dụng';
+  const selector = document.createElement('div');
+  selector.className = 'major-selector';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.id = label.htmlFor;
+  toggle.className = 'form-select text-start major-selector-toggle';
+  toggle.textContent = 'Chọn chuyên ngành';
+  toggle.setAttribute('aria-expanded', 'false');
+  const menu = document.createElement('div');
+  menu.id = `major-selector-menu-${generation}`;
+  menu.className = 'major-selector-menu';
+  menu.hidden = true;
+  toggle.setAttribute('aria-controls', menu.id);
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.className = 'form-control';
+  search.placeholder = 'Tìm chuyên ngành';
+  search.setAttribute('aria-label', 'Tìm chuyên ngành');
+  const list = document.createElement('div');
+  list.className = 'major-options-list';
+  list.setAttribute('role', 'group');
+  list.setAttribute('aria-label', 'Chọn tối đa một chuyên ngành');
+  const summary = document.createElement('small');
+  summary.className = 'form-text text-secondary';
+  menu.append(search, list);
+  selector.append(toggle, menu);
+  wrap.append(label, selector, summary);
+
+  toggle.addEventListener('click', (event) => {
+    event.stopPropagation();
+    menu.hidden = !menu.hidden;
+    toggle.setAttribute('aria-expanded', String(!menu.hidden));
+    menu.classList.remove('open-above');
+    if (!menu.hidden) {
+      const bounds = toggle.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - bounds.bottom;
+      const menuHeight = menu.getBoundingClientRect().height;
+      if (spaceBelow < menuHeight + 48 && bounds.top > menuHeight) {
+        menu.classList.add('open-above');
+      }
+      search.focus();
+    }
+  });
+  menu.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    menu.hidden = true;
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.focus();
+  });
+
+  try {
+    const { items } = await App.api('/api/admin/majors');
+    if (generation !== formGeneration) return;
+    const selectedIds = new Set(selected.map(String));
+    const emptyOption = document.createElement('div');
+    emptyOption.className = 'form-check';
+    const emptyRadio = document.createElement('input');
+    emptyRadio.type = 'radio';
+    emptyRadio.className = 'form-check-input';
+    emptyRadio.name = 'major_ids';
+    emptyRadio.value = '';
+    emptyRadio.id = `major-none-${generation}`;
+    emptyRadio.checked = selectedIds.size === 0;
+    const emptyLabel = document.createElement('label');
+    emptyLabel.className = 'form-check-label';
+    emptyLabel.htmlFor = emptyRadio.id;
+    emptyLabel.textContent = 'Không áp dụng chuyên ngành';
+    emptyRadio.dataset.label = emptyLabel.textContent;
+    emptyOption.append(emptyRadio, emptyLabel);
+    list.append(emptyOption);
+    const optionRows = items.map((item) => {
+      const option = document.createElement('div');
+      option.className = 'form-check';
+      const radio = document.createElement('input');
+      radio.type = 'radio';
+      radio.className = 'form-check-input';
+      radio.name = 'major_ids';
+      radio.value = item.id;
+      radio.id = `major-${item.id}`;
+      radio.checked = selectedIds.has(String(item.id));
+      const optionLabel = document.createElement('label');
+      optionLabel.className = 'form-check-label';
+      optionLabel.htmlFor = radio.id;
+      optionLabel.textContent = `${item.code ? `${item.code} · ` : ''}${item.title}`;
+      radio.dataset.label = optionLabel.textContent;
+      option.append(radio, optionLabel);
+      list.append(option);
+      return { option, text: optionLabel.textContent.toLocaleLowerCase('vi') };
+    });
+    const updateSelection = () => {
+      const checked = [...list.querySelectorAll('input[name="major_ids"]:checked')];
+      const selectedLabel = checked[0]?.value ? checked[0].dataset.label : '';
+      summary.textContent = selectedLabel ? 'Đã chọn 1 chuyên ngành' : 'Chưa chọn chuyên ngành';
+      toggle.textContent = !selectedLabel
+        ? 'Chọn chuyên ngành'
+        : selectedLabel;
+      toggle.title = selectedLabel;
+    };
+    search.addEventListener('input', () => {
+      const query = search.value.trim().toLocaleLowerCase('vi');
+      optionRows.forEach(({ option, text }) => {
+        option.hidden = query !== '' && !text.includes(query);
+      });
+    });
+    list.addEventListener('change', updateSelection);
+    updateSelection();
+    if (!items.length) {
+      const empty = document.createElement('p');
+      empty.className = 'text-secondary mb-0';
+      empty.textContent = 'Chưa có chuyên ngành trong danh mục.';
+      list.append(empty);
+    }
+  } catch (error) {
+    if (generation === formGeneration) App.showAlert(error.message);
+  } finally {
+    if (generation === formGeneration) pendingSelectLoads -= 1;
+  }
+  if (generation === formGeneration) {
+    const submit = form.querySelector('button[type="submit"]');
+    form.insertBefore(wrap, submit || null);
+    if (submit) submit.disabled = pendingSelectLoads > 0;
+  }
+}
+
+function closeMajorSelectorMenus(event) {
+  closeOpenMajorSelectorMenus(event.target);
+}
+
+function closeMajorSelectorMenusOnScroll() {
+  closeOpenMajorSelectorMenus();
+}
+
+function closeOpenMajorSelectorMenus(exceptTarget = null) {
+  form.querySelectorAll('.major-selector-menu:not([hidden])').forEach((menu) => {
+    const selector = menu.closest('.major-selector');
+    if (exceptTarget && selector.contains(exceptTarget)) return;
+    menu.hidden = true;
+    selector.querySelector('.major-selector-toggle').setAttribute('aria-expanded', 'false');
+  });
+}
+
+function applyCourseSurveySchedule(event) {
+  if (resourceSelect.value !== 'surveys' || event.target.name !== 'assignment_id') return;
+  const selected = event.target.selectedOptions[0];
+  const start = form.elements.namedItem('starts_at');
+  const end = form.elements.namedItem('ends_at');
+  const questionSet = form.elements.namedItem('question_set_id');
+  if (questionSet) {
+    questionSet.value = selected?.dataset.questionSetId || '';
+  }
+  if (!start || !end) return;
+  start.value = App.formatDateTimeInput(selected?.dataset.surveyStartsAt);
+  end.value = App.formatDateTimeInput(selected?.dataset.surveyEndsAt);
+  start.dispatchEvent(new Event('input'));
+  end.dispatchEvent(new Event('input'));
+}
+
+async function addSelectField(key, labelText, endpoint, labeler, multiple = false, selected = '', required = true, includeEmpty = false, emptyLabel = includeEmpty ? 'Chọn học phần' : 'Không liên kết', optionData) {
   const generation = formGeneration;
   pendingSelectLoads += 1;
   const wrap = makeField({ key, label: labelText, type: 'select' });
@@ -350,28 +653,34 @@ async function addSelectField(key, labelText, endpoint, labeler, multiple = fals
   select.required = required;
   select.disabled = true;
   if (multiple) select.size = 5;
-  if (key === 'lecturer_id' && resourceSelect.value === 'assignments') {
-    select.addEventListener('change', filterAssignmentCourses);
-  }
   try {
     const { items } = await App.api(endpoint);
     if (generation !== formGeneration) return;
     if (!multiple && (!required || includeEmpty)) {
       const empty = document.createElement('option');
       empty.value = '';
-      empty.textContent = includeEmpty ? 'Chọn học phần' : 'Không liên kết';
+      empty.textContent = emptyLabel;
       select.append(empty);
     }
     items.forEach((item) => {
       const option = document.createElement('option');
       option.value = item.id;
       option.textContent = labeler ? labeler(item) : `${item.code || ''} ${item.title || item.name || item.full_name || ''}`.trim();
-      if (key === 'course_id' && resourceSelect.value === 'assignments') {
-        option.dataset.lecturerId = item.lecturer_id || '';
+      if (optionData) {
+        Object.entries(optionData(item)).forEach(([dataKey, value]) => {
+          if (dataKey === 'isContinuous') option.disabled = Boolean(value);
+          else option.dataset[dataKey] = String(value ?? '');
+        });
       }
-      if (String(item.id) === String(selected)) option.selected = true;
+      if (multiple ? selected.map(String).includes(String(item.id)) : String(item.id) === String(selected)) {
+        option.selected = true;
+      }
       select.append(option);
     });
+    if (key === 'question_set_id' && !selected) {
+      const assignment = form.elements.namedItem('assignment_id');
+      select.value = assignment?.selectedOptions[0]?.dataset.questionSetId || '';
+    }
     if (!items.length && required) {
       const option = document.createElement('option');
       option.textContent = 'Chưa có dữ liệu — hãy tạo danh mục trước';
@@ -379,8 +688,6 @@ async function addSelectField(key, labelText, endpoint, labeler, multiple = fals
       select.append(option);
     }
     select.disabled = !items.length && required;
-    if (key === 'lecturer_id' && resourceSelect.value === 'assignments') filterAssignmentCourses();
-    if (key === 'course_id' && resourceSelect.value === 'assignments') filterAssignmentCourses();
   } catch (error) {
     if (generation === formGeneration) App.showAlert(error.message);
   } finally {
@@ -393,21 +700,27 @@ async function addSelectField(key, labelText, endpoint, labeler, multiple = fals
   if (generation === formGeneration) {
     const submit = form.querySelector('button[type="submit"]');
     form.insertBefore(wrap, submit || null);
-    if (resourceSelect.value === 'assignments' && ['lecturer_id', 'course_id'].includes(key)) {
-      filterAssignmentCourses();
-    }
   }
 }
 
-function filterAssignmentCourses() {
-  const lecturerSelect = form.elements.namedItem('lecturer_id');
-  const courseSelect = form.elements.namedItem('course_id');
-  if (!lecturerSelect || !courseSelect || !lecturerSelect.value) return;
-  [...courseSelect.options].forEach((option) => {
-    if (!option.value) return;
-    option.hidden = option.dataset.lecturerId !== lecturerSelect.value;
-  });
-  if (courseSelect.selectedOptions[0]?.hidden) courseSelect.value = '';
+async function syncTvuMajors() {
+  const button = document.getElementById('sync-tvu-majors');
+  if (!window.confirm('Đồng bộ toàn bộ mục ngành đại học, kể cả mục chưa có mã và đang cập nhật, từ danh mục TVU?')) {
+    return;
+  }
+  App.setBusy(button, true, 'Đang đồng bộ…');
+  try {
+    const result = await App.api('/api/admin/majors/sync-tvu', {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    App.showAlert(result.message, 'success');
+    await loadList();
+  } catch (error) {
+    App.showAlert(error.message);
+  } finally {
+    App.setBusy(button, false);
+  }
 }
 
 async function save(event) {
@@ -430,12 +743,23 @@ async function save(event) {
   form.querySelectorAll('select[multiple]').forEach((select) => {
     body[select.name] = [...select.selectedOptions].map((option) => option.value);
   });
+  if (resource === 'courses') {
+    body.major_ids = [...form.querySelectorAll('input[name="major_ids"]:checked')]
+      .map((radio) => radio.value)
+      .filter(Boolean);
+  }
   let endpoint = `/api/admin/${resource}`;
   let method = editingId ? 'PUT' : 'POST';
   if (resource === 'assignments') endpoint = '/api/admin/assignments';
   if (resource === 'surveys') {
-    body.starts_at = new Date(body.starts_at).toISOString();
-    body.ends_at = new Date(body.ends_at).toISOString();
+    const startsAt = App.parseDateTimeInput(body.starts_at);
+    const endsAt = App.parseDateTimeInput(body.ends_at);
+    if (!startsAt || !endsAt) {
+      App.showAlert('Thời gian khảo sát phải theo định dạng dd/mm/yyyy HH:mm.');
+      return;
+    }
+    body.starts_at = startsAt.toISOString();
+    body.ends_at = endsAt.toISOString();
   }
   if (resource === 'enrollments') endpoint = '/api/admin/enrollments';
   if (resource === 'policy') {
@@ -475,15 +799,17 @@ async function loadList() {
       resource === 'student-users' ? ['institutional_code', 'full_name', 'class_name', 'department', 'email', 'is_active'] :
       resource === 'lecturer-users' ? ['institutional_code', 'full_name', 'department', 'email', 'is_active'] :
       resource === 'lecturers' ? ['lecturer_code', 'full_name', 'department', 'email'] :
-      resource === 'courses' ? ['code', 'title', 'description', 'lecturer_name'] :
+      resource === 'courses' ? ['code', 'title', 'description', 'major_names', 'survey_starts_at', 'survey_ends_at', 'question_set_title'] :
+      resource === 'majors' ? ['code', 'title', 'faculty', 'is_active'] :
+      resource === 'question-sets' ? ['code', 'title', 'question_count', 'required_count'] :
       resource === 'assignments' ? ['lecturer_code', 'lecturer_name', 'course_title', 'class_name', 'academic_year', 'semester'] :
-      resource === 'surveys' ? ['lecturer_code', 'title', 'course_title', 'class_name', 'status', 'ends_at'] :
+      resource === 'surveys' ? ['lecturer_code', 'title', 'course_title', 'class_name', 'status', 'starts_at', 'ends_at'] :
       resource === 'enrollments' ? ['student_code', 'full_name', 'email', 'class_name'] :
       resource === 'questions' ? ['text', 'department', 'question_type', 'is_active'] :
       resource === 'lecturer-questions' ? ['lecturer_code', 'lecturer_name', 'course_title', 'class_name', 'text', 'is_active'] :
       resource === 'classes' ? ['code', 'name', 'academic_year'] :
       (fieldSets[resource] || []).map((field) => field.key);
-    const labels = { institutional_code: 'Mã số', student_code: 'Mã số sinh viên', lecturer_code: 'Mã số giảng viên', full_name: 'Họ và tên', department: 'Khoa', email: 'Email', code: 'Mã', title: 'Tên', description: 'Mô tả', lecturers: 'Giảng viên giảng dạy', lecturer_name: 'Giảng viên giảng dạy', name: 'Tên lớp', academic_year: 'Năm học', semester: 'Học kỳ', text: 'Nội dung câu hỏi', question_type: 'Hình thức trả lời', is_active: 'Hoạt động', is_required: 'Bắt buộc', role: 'Vai trò', lecturer_id: 'Giảng viên', course_title: 'Học phần', class_name: 'Lớp', status: 'Trạng thái', ends_at: 'Hạn kết thúc', class_id: 'Lớp', scope: 'Phạm vi', max_submissions: 'Số lần gửi tối đa', allow_revisions: 'Cho phép chỉnh sửa', min_report_responses: 'Ngưỡng báo cáo', phone_number: 'Điện thoại khôi phục', phone_verified: 'Đã xác minh điện thoại' };
+    const labels = { institutional_code: 'Mã số', student_code: 'Mã số sinh viên', lecturer_code: 'Mã số giảng viên', full_name: 'Họ và tên', department: 'Khoa', email: 'Email', code: 'Mã', title: 'Tên', description: 'Mô tả', faculty: 'Nhóm ngành TVU', major_names: 'Chuyên ngành', survey_starts_at: 'Bắt đầu khảo sát', survey_ends_at: 'Kết thúc khảo sát', question_set_title: 'Bộ câu hỏi hiện dùng', question_count: 'Số câu', required_count: 'Câu bắt buộc', course_code: 'Mã học phần', lecturers: 'Giảng viên giảng dạy', lecturer_name: 'Giảng viên giảng dạy', name: 'Tên lớp', academic_year: 'Năm học', semester: 'Học kỳ', text: 'Nội dung câu hỏi', category: 'Nhóm câu hỏi', question_type: 'Hình thức trả lời', is_active: 'Hoạt động', is_required: 'Bắt buộc', role: 'Vai trò', lecturer_id: 'Giảng viên', course_title: 'Học phần', class_name: 'Lớp', status: 'Trạng thái', starts_at: 'Bắt đầu', ends_at: 'Kết thúc', class_id: 'Lớp', scope: 'Phạm vi', max_submissions: 'Số lần gửi tối đa', allow_revisions: 'Cho phép chỉnh sửa', min_report_responses: 'Ngưỡng báo cáo', phone_number: 'Điện thoại khôi phục', phone_verified: 'Đã xác minh điện thoại' };
     const header = document.createElement('tr');
     [...columns.map((key) => labels[key] || key), 'Thao tác'].forEach((text) => {
       const th = document.createElement('th');
@@ -493,18 +819,29 @@ async function loadList() {
     head.append(header);
     items.forEach((item) => {
       const row = document.createElement('tr');
+      row.dataset.itemId = item.id || '';
       columns.forEach((key) => {
         const cell = document.createElement('td');
         let value = item[key];
         if (key === 'is_active') value = item.is_active ? 'Đang hoạt động' : 'Đã khóa';
         if (key === 'phone_verified') value = item.phone_verified ? 'Đã xác minh' : 'Chưa xác minh';
         if (key === 'allow_revisions') value = item.allow_revisions ? 'Có' : 'Không';
-        if (key === 'status' && item.is_continuous) value = 'Đang mở liên tục';
+        if (key === 'status' && resource === 'surveys') {
+          value = item.is_open ? 'Đang mở' : 'Không mở';
+        }
         if (key === 'ends_at' && item.is_continuous) value = 'Không giới hạn';
+        if ((key === 'starts_at' || (key === 'ends_at' && !item.is_continuous)) && value) {
+          value = App.formatDateTime(value);
+        }
+        if (['survey_starts_at', 'survey_ends_at'].includes(key)) {
+          value = value ? App.formatDateTime(value) : 'Chưa thiết lập';
+        }
         if (key === 'is_required') value = item.is_required ? 'Có' : 'Không';
         if (key === 'scope') value = item.scope === 'survey' ? 'Theo từng khảo sát' : 'Theo phân công và học kỳ';
         if (key === 'role') value = ({ admin: 'Quản trị viên', lecturer: 'Giảng viên', student: 'Sinh viên' })[value] || value;
-        if (key === 'question_type') value = value === 'text' ? 'Nhập liệu (không bắt buộc)' : 'Thang điểm 1–5 (bắt buộc)';
+        if (key === 'question_type') value = value === 'text'
+          ? `Nhập liệu (${item.is_required ? 'bắt buộc' : 'không bắt buộc'})`
+          : 'Thang điểm 1–5';
         if (['institutional_code', 'student_code', 'lecturer_code'].includes(key) && !value) {
           value = key === 'institutional_code' && item.role === 'admin' ? '—' : 'Chưa cập nhật';
         }
@@ -512,6 +849,19 @@ async function loadList() {
         row.append(cell);
       });
       const actions = document.createElement('td');
+      if (resource === 'question-sets') {
+        const detailLink = document.createElement('a');
+        detailLink.className = 'btn btn-sm btn-outline-primary';
+        detailLink.href = `/main/question-details.html?type=question-set&id=${encodeURIComponent(item.id)}`;
+        detailLink.textContent = 'Xem chi tiết';
+        actions.append(detailLink);
+      } else if (resource === 'courses') {
+        const detailLink = document.createElement('a');
+        detailLink.className = 'btn btn-sm btn-outline-primary';
+        detailLink.href = `/main/question-details.html?type=course&id=${encodeURIComponent(item.id)}`;
+        detailLink.textContent = 'Xem chi tiết';
+        actions.append(detailLink);
+      }
       if (resource === 'accounts') {
         if (item.role === 'admin') {
           actions.textContent = 'Tài khoản cố định';
@@ -547,6 +897,10 @@ async function loadList() {
           heading.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
         actions.append(edit);
+      } else if (resource === 'question-sets') {
+        row.append(actions);
+        body.append(row);
+        return;
       } else if (fieldSets[resource]) {
         if (resource === 'classes') {
           const studentsLink = document.createElement('a');
@@ -575,14 +929,34 @@ async function loadList() {
           return result;
         }));
       } else if (resource === 'surveys') {
+        actions.append(makeActionButton(item.is_open ? 'Đóng' : 'Mở', item.is_open ? 'btn-outline-danger' : 'btn-outline-success', async () => {
+          const status = item.is_open ? 'closed' : 'open';
+          const result = await App.api(`/api/admin/surveys/${item.id}/status`, { method: 'PUT', body: JSON.stringify({ status }) });
+          await loadList();
+          return result;
+        }));
         if (item.is_continuous) {
-          actions.textContent = 'Tự động mở';
-        } else {
-          actions.append(makeActionButton(item.status === 'open' ? 'Đóng' : 'Mở', item.status === 'open' ? 'btn-outline-danger' : 'btn-outline-success', async () => {
-            const status = item.status === 'open' ? 'closed' : 'open';
-            const result = await App.api(`/api/admin/surveys/${item.id}/status`, { method: 'PUT', body: JSON.stringify({ status }) });
+          actions.append(document.createTextNode(' '), makeActionButton('Xóa', 'btn-outline-danger', async () => {
+            if (!window.confirm('CẢNH BÁO: Xóa khảo sát “Đánh giá liên tục” sẽ xóa toàn bộ lượt gửi, phiếu đánh giá, dữ liệu lịch sử và câu hỏi liên quan. Không thể hoàn tác. Tiếp tục?')) return;
+            const result = await App.api(`/api/admin/surveys/${item.id}`, { method: 'DELETE' });
             await loadList();
             return result;
+          }));
+        }
+        if (!item.is_continuous) {
+          actions.append(document.createTextNode(' '), makeActionButton('Tạo đợt mới', 'btn-outline-primary', () => {
+            resourceSelect.value = 'surveys';
+            editingId = null;
+            renderForm({
+              assignment_id: item.assignment_id,
+              question_set_id: item.question_set_id || '',
+              title: `${item.title} - Đợt mới`,
+              description: item.description || '',
+              starts_at: item.starts_at,
+              ends_at: item.ends_at,
+              status: 'draft'
+            });
+            heading.scrollIntoView({ behavior: 'smooth', block: 'center' });
           }));
         }
       } else if (resource === 'enrollments') {
@@ -624,6 +998,7 @@ function makeActionButton(text, style, action) {
       if (result?.message) App.showAlert(result.message, 'success');
     } catch (error) {
       App.showAlert(error.message);
+    } finally {
       button.disabled = false;
     }
   });

@@ -22,11 +22,12 @@
       <div class="collapse navbar-collapse" id="lecturer-navigation">
         <div class="navbar-nav ms-auto align-items-lg-center gap-lg-1 py-2 py-lg-0">
           <a class="nav-link" href="#overview">Tổng quan</a>
+          <a class="nav-link" href="#lecturer-surveys">Khảo sát học phần</a>
           <a class="nav-link" href="#course-evaluations">Đánh giá theo môn học</a>
           <a class="nav-link" href="#cohort-results">Kết quả tổng hợp</a>
           <a class="nav-link" href="#course-comparison">So sánh môn học</a>
           <a class="nav-link" href="/main/reports.html">Báo cáo tổng hợp</a>
-          <a class="nav-link" href="#additional-questions">Câu hỏi bổ sung</a>
+          <a class="nav-link" href="/main/catalog.html">Tra cứu học phần / chuyên ngành</a>
           <a class="nav-link" href="/main/profile.html">Thông tin tài khoản</a>
           <button class="btn btn-light btn-sm ms-lg-2" data-logout>Đăng xuất</button>
         </div>
@@ -39,15 +40,29 @@
       <div>
         <p class="eyebrow mb-1">KHU VỰC GIẢNG VIÊN</p>
         <h1 class="h2 mb-1">Xin chào <span id="lecturer-name">giảng viên</span></h1>
-        <p class="text-secondary mb-0">Kết quả tổng hợp chỉ hiển thị khi đạt ngưỡng bảo vệ riêng tư.</p>
+        <p class="text-secondary mb-0">Chỉ xem khảo sát và kết quả của các học phần được phân công; dữ liệu tổng hợp tuân theo ngưỡng bảo vệ riêng tư.</p>
       </div>
-      <a class="btn btn-outline-primary" href="/main/profile.html">Thông tin tài khoản · Đổi mật khẩu</a>
+      <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-primary" href="/main/reports.html">Báo cáo &amp; xuất Excel</a>
+        <a class="btn btn-outline-primary" href="/main/profile.html">Thông tin tài khoản</a>
+      </div>
     </div>
     <div id="alert-area" aria-live="polite"></div>
 
     <section id="overview" class="mb-5">
       <div class="section-heading"><div><h2 class="h4">Tổng quan</h2><p class="text-secondary">Dữ liệu từ các lớp và học phần được phân công cho bạn.</p></div></div>
       <div id="lecturer-stats" class="row g-3"></div>
+    </section>
+
+    <section id="lecturer-surveys" class="mb-5">
+      <div class="section-heading">
+        <div>
+          <h2 class="h4">Khảo sát học phần được phân công</h2>
+          <p id="lecturer-survey-summary" class="text-secondary mb-0">Tất cả đợt khảo sát thuộc các lớp bạn phụ trách, kể cả đợt chưa mở hoặc đã kết thúc.</p>
+        </div>
+        <button id="refresh-lecturer-surveys" class="btn btn-outline-secondary btn-sm align-self-start" type="button">Cập nhật trạng thái</button>
+      </div>
+      <div id="lecturer-survey-list" class="row g-3"></div>
     </section>
 
     <section id="course-evaluations" class="mb-5">
@@ -122,38 +137,6 @@
       </div>
     </section>
 
-    <section id="additional-questions" class="mb-5">
-      <div class="section-heading"><div><h2 class="h4">Câu hỏi bổ sung</h2><p class="text-secondary">Câu hỏi Likert bổ sung chỉ áp dụng cho các môn học bạn được phân công. Câu hỏi gắn vào đợt chỉ được tạo khi đợt đang ở trạng thái nháp.</p></div></div>
-      <div class="row g-4">
-        <div class="col-12 col-lg-5">
-          <article class="panel">
-            <h3 class="h6">Thêm câu hỏi</h3>
-            <form id="question-form" novalidate>
-              <div class="mb-3"><label class="form-label" for="question-assignment">Môn học được phân công</label><select id="question-assignment" class="form-select" required></select></div>
-              <div class="mb-3"><label class="form-label" for="question-survey">Đợt đánh giá (không bắt buộc)</label><select id="question-survey" class="form-select"><option value="">Áp dụng cho đợt tương lai</option></select></div>
-              <div class="mb-3"><label class="form-label" for="question-text">Nội dung câu hỏi</label><textarea id="question-text" class="form-control" rows="3" required minlength="5" maxlength="1000"></textarea></div>
-              <div class="mb-3"><label class="form-label" for="question-description">Mô tả (không bắt buộc)</label><input id="question-description" class="form-control" maxlength="500"></div>
-              <p class="small text-secondary">Câu hỏi thang điểm 1–5 luôn bắt buộc trả lời.</p>
-              <button id="create-question" class="btn btn-primary" type="submit">Thêm câu hỏi</button>
-            </form>
-          </article>
-        </div>
-        <div class="col-12 col-lg-7">
-          <article class="panel">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-              <h3 class="h6 mb-0">Câu hỏi do bạn tạo</h3>
-              <select id="question-filter-assignment" class="form-select form-select-sm w-auto" aria-label="Lọc câu hỏi theo môn học"></select>
-            </div>
-            <div id="lecturer-question-list" class="d-grid gap-2"></div>
-            <div class="border-top mt-4 pt-3">
-              <h3 class="h6">Câu hỏi chung và theo khoa</h3>
-              <p class="small text-secondary">Các câu hỏi do quản trị viên tạo, dùng chung hoặc áp dụng cho khoa của bạn.</p>
-              <div id="shared-question-list" class="d-grid gap-2"></div>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>

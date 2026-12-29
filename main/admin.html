@@ -24,13 +24,14 @@
             </optgroup>
             <optgroup label="Danh mục và khảo sát">
               <option value="lecturers">Hồ sơ giảng viên</option><option value="courses">Học phần</option><option value="classes">Lớp học</option>
+              <option value="majors">Chuyên ngành</option><option value="question-sets">Bộ câu hỏi</option>
               <option value="questions">Câu hỏi chung (mọi khảo sát)</option><option value="lecturer-questions">Câu hỏi giảng viên</option>
               <option value="assignments">Phân công giảng dạy</option><option value="surveys">Khảo sát</option><option value="enrollments">Ghi danh sinh viên</option>
               <option value="policy">Chính sách đánh giá</option>
             </optgroup>
           </select>
         </div>
-        <div class="col-md-auto"><button id="refresh-admin" class="btn btn-outline-primary" type="button">Tải lại</button></div>
+        <div class="col-md-auto d-flex flex-wrap gap-2"><button id="refresh-admin" class="btn btn-outline-primary" type="button">Tải lại</button><button id="sync-tvu-majors" class="btn btn-outline-success" type="button" hidden>Đồng bộ ngành TVU</button></div>
       </div>
       <div class="row g-4">
         <div id="admin-form-column" class="col-lg-4"><div class="admin-form-wrap"><h2 class="h5" id="form-title">Thêm dữ liệu</h2>
